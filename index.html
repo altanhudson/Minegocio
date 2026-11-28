@@ -1931,13 +1931,12 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     <div class="card" style="margin-bottom:12px">
       <div class="card-header"><span class="card-title">🛒 Tienda online</span></div>
       <div style="padding:14px 16px">
-        <div style="font-size:14px;color:var(--text3);margin-bottom:12px">Pedidos recibidos después de este horario se facturan para el día siguiente.</div>
         <div style="display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)">
           <label for="cfg-stock-todos" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">🔢 Mostrar el stock de todos los productos<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Tus clientes ven "Stock: N" (con menos de 10, "¡Últimas N!"). En cada producto podés ocultarlo. No aplica a productos con variantes.</span></label>
           <input type="checkbox" id="cfg-stock-todos" onchange="saveCfgStockTienda(this.checked)" style="width:26px;height:26px;flex:none">
         </div>
         <div style="display:flex;align-items:center;gap:12px">
-          <label style="font-size:14px;font-weight:600;flex:1">Horario de corte</label>
+          <label style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Horario de corte<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Pedidos recibidos después de este horario se facturan para el día siguiente.</span></label>
           <input type="time" id="cfg-horario-corte" value="18:00" onchange="saveCfgHorarioCorte(this.value)" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text);outline:none">
         </div>
       </div>
@@ -4278,6 +4277,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.43', f:'28/11/2026', t:[
+    'Facturas: en la ventanita de faltantes, "Más tarde" pasó a ser "🗑️ Descartar": los productos que faltaron se borran sin pasarlos a ningún día y la tarjeta deja de mostrar el aviso. El stock y el total no cambian (ya se habían corregido al marcar "Falta"). "Cerrar" deja el aviso para decidir después.',
+    'Configuración → Tienda online: la explicación del horario de corte ahora está debajo del horario.'
+  ]},
   {v:'4.22.42', f:'27/11/2026', t:[
     'Los desplegables de toda la app ahora tienen una flechita (▾) a la derecha, para que se note que se pueden tocar y elegir una opción.',
     'Configuración > Mi negocio: el título "Envío a domicilio" pasó a "Envío y costo de envío" (ahí se elige envío gratis desde un monto y cuánto cuesta si no llega).'
@@ -9028,7 +9031,7 @@ function saveInv() {
   // 4.9.0: la factura se reconstruye desde cero; conservar faltantes y su origen
   {
     const _prevF = (window.invEditId||S.editId) ? S.invoices.find(x=>x.id===(window.invEditId||S.editId)) : null;
-    if(_prevF) ['faltantes','faltantesPasados','dePendientesDe'].forEach(function(k){ if(_prevF[k]!==undefined) inv[k]=_prevF[k]; });
+    if(_prevF) ['faltantes','faltantesPasados','faltantesDescartados','dePendientesDe'].forEach(function(k){ if(_prevF[k]!==undefined) inv[k]=_prevF[k]; });
   }
   // Preservar pagos existentes si es edición
   if(S.editId) {
@@ -9266,9 +9269,10 @@ function unificarFacturasTienda(clientId, fecha) {
   base.saldo = base.status==='pagada' ? 0 : base.total;
   if(facts.some(i=>i.urgente)) base.urgente = true;
   // 4.9.0: no perder los faltantes de las facturas que se borran
-  if(facts.some(i=>(i.faltantes||[]).length || (i.faltantesPasados||[]).length)) {
+  if(facts.some(i=>(i.faltantes||[]).length || (i.faltantesPasados||[]).length || (i.faltantesDescartados||[]).length)) {
     base.faltantes = [].concat(...facts.map(i=>i.faltantes||[]));
     base.faltantesPasados = [].concat(...facts.map(i=>i.faltantesPasados||[]));
+    base.faltantesDescartados = [].concat(...facts.map(i=>i.faltantesDescartados||[]));
   }
   _markDirty('invoices', base.id);
 
@@ -9742,8 +9746,28 @@ function abrirPendientes(invId, desdePreparado) {
     +'<div id="falt-otra" style="display:none;margin-top:10px"><input type="date" id="falt-fecha" value="'+prox+'" min="'+hoy+'" style="width:100%;padding:11px;border:1.5px solid var(--border);border-radius:10px;font-size:15px;font-family:inherit">'
       +'<button onclick="crearFacturaPendientes(\''+invId+'\', (document.getElementById(\'falt-fecha\')||{}).value)" style="'+_F_BTN+';background:var(--accent);color:#fff">Armar para esa fecha</button></div>'
     +'<button id="falt-otra-btn" onclick="document.getElementById(\'falt-otra\').style.display=\'\';this.style.display=\'none\'" style="'+_F_BTN+';background:var(--surface2);color:var(--accent)">Elegir otra fecha</button>'
-    +'<button onclick="_fCerrarOv()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Más tarde</button>'
+    +'<button onclick="descartarPendientes(\''+invId+'\')" style="'+_F_BTN+';background:#fef2f2;color:#b91c1c;border:1.5px solid #fca5a5">🗑️ Descartar</button>'
+    +'<button onclick="_fCerrarOv()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Cerrar</button>'
     +'</div>', true);
+}
+// 4.22.43: Descartar los faltantes. El stock y el total ya se corrigieron al tocar "Falta";
+// esto solo saca la lista (y el aviso de la tarjeta) sin pasarlos a ningún día.
+function descartarPendientes(invId) {
+  if(_fBloq()) return;
+  const inv = S.invoices.find(i=>i.id===invId); if(!inv) { _fCerrarOv(); return; }
+  const falts = _fFalts(inv);
+  if(!falts.length) { _fCerrarOv(); return; }
+  if(!confirm('¿Descartar '+(falts.length===1?'el producto que faltó':'los '+falts.length+' productos que faltaron')+'?\n\nNo se pasan a ningún día. El stock y el total de la factura no cambian (ya se corrigieron al marcar "Falta").')) return;
+  _fCerrarOv();
+  const hoy = localDateStr();
+  inv.faltantesDescartados = (Array.isArray(inv.faltantesDescartados) ? inv.faltantesDescartados : [])
+    .concat(falts.map(f=>{ const x = JSON.parse(JSON.stringify(f)); x.descartado = hoy; return x; }));
+  inv.faltantes = [];
+  try{ _markDirty('invoices', inv.id); }catch(e){}
+  try{ save(['invoices'], true); }catch(e){}
+  _fRefrescar(inv.id);
+  try{ updDash(); }catch(e){}
+  toast('Faltantes descartados');
 }
 function crearFacturaPendientes(invId, fecha) {
   if(_fBloq()) return;
@@ -18877,7 +18901,7 @@ function cfgSecAbrir(k) {
       ['Botones de abajo', [
         '<b>📤 Enviar</b>: comparte la factura (imagen o texto, según Configuración → Facturas).',
         '<b>💰 Cobrar</b>: registrás un pago de esa factura.',
-        '<b>📦 Preparado</b>: marcás que el pedido ya está armado (queda ✅). Si faltaron productos, te ofrece armar la factura con lo que faltó para el día siguiente (nunca domingo) u otra fecha. Con "Más tarde" queda el aviso en la tarjeta.',
+        '<b>📦 Preparado</b>: marcás que el pedido ya está armado (queda ✅). Si faltaron productos, te ofrece armar la factura con lo que faltó para el día siguiente (nunca domingo) u otra fecha. Con "Descartar" se borran sin pasarlos a ningún día y se va el aviso de la tarjeta (el stock ya se había corregido). "Cerrar" deja el aviso para decidir después.',
         '<b>🚨 Urgente</b>: la sube arriba de todo, en "URGENTES", sin importar la fecha. Sale sola cuando se cobra o se cancela. "Quitar" la saca a mano.',
         '<b>🗑️ Borrar</b>: elimina la factura y devuelve el stock.',
         '<b>✏️ Ver/Editar</b>: abre la factura para cambiar productos, cantidades, precios, pagos o notas.'
