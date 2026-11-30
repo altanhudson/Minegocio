@@ -3805,9 +3805,15 @@ function _relHtmlPedidos(r) {
   if(!peds.length) return h + '<div class="card" style="padding:14px;margin-bottom:12px;color:var(--text3);text-align:center;font-size:14px">Todavía no llegó ningún pedido</div>';
   const tot = {};
   let totalUn = 0, totalPesos = 0;
+  // 4.22.46: el total cuenta solo los productos de la oferta (si una factura se unifica
+  // con un pedido comun, lo comun no se suma aca)
+  const enOferta = {};
+  r.items.forEach(function(it){ enOferta[it.prodId] = 1; });
   peds.forEach(function(inv){
-    totalPesos += (+inv.total || 0);
-    (inv.items || []).forEach(function(it){ tot[it.prodId] = (tot[it.prodId] || 0) + (+it.qty || 0); totalUn += (+it.qty || 0); });
+    (inv.items || []).forEach(function(it){
+      tot[it.prodId] = (tot[it.prodId] || 0) + (+it.qty || 0);
+      if(enOferta[it.prodId]) { totalUn += (+it.qty || 0); totalPesos += (+it.qty || 0) * (+it.price || 0); }
+    });
   });
   h += '<div class="card" style="padding:6px 12px;margin-bottom:10px">';
   r.items.forEach(function(it, i){
@@ -4385,6 +4391,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.46', f:'30/11/2026', t:[
+    'Oferta relámpago: el "Total" de Pedidos recibidos ahora suma solo los productos de la oferta. Antes, si unificabas una factura de la oferta con un pedido común, el total incluía también los productos comunes.'
+  ]},
   {v:'4.22.45', f:'30/11/2026', t:[
     'Tienda: del 1 al 15 de cada mes, la primera vez que un cliente entra le aparece un cartel con el resultado del mes anterior: si llegó a un nivel, "¡Felicitaciones!" con su premio; si no, cuánto le faltó para el primer nivel. Sale una sola vez por mes en cada celular y solo a quienes compraron por la tienda ese mes.'
   ]},
