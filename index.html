@@ -4385,6 +4385,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.45', f:'30/11/2026', t:[
+    'Tienda: del 1 al 15 de cada mes, la primera vez que un cliente entra le aparece un cartel con el resultado del mes anterior: si llegó a un nivel, "¡Felicitaciones!" con su premio; si no, cuánto le faltó para el primer nivel. Sale una sola vez por mes en cada celular y solo a quienes compraron por la tienda ese mes.'
+  ]},
   {v:'4.22.44', f:'30/11/2026', t:[
     'Oferta relámpago: al agregar un producto podés tildar "Limitar cantidad" y poner cuántas unidades tenés. Cuando entran esas unidades en pedidos, el producto aparece AGOTADO en la tienda.',
     'Mientras la oferta está en curso y la app está abierta, cada 30 segundos se cuenta lo pedido en el servidor. En el panel ves "Pedidas X de Y" y podés poner o cambiar el límite con "limitar" / "cambiar", también en productos ya publicados.',
@@ -16244,6 +16247,7 @@ function tiendaRenderNivel() {
   const el = document.getElementById('tienda-nivel-info');
   if(!el) return;
   if(!fideActiva() || !TC_CLI || !TC_CLI.id) { el.style.display='none'; return; }
+  try { _fideAvisoProgramar(); } catch(err) {}   // 4.22.45
   const e = fideEstado(TC_CLI.id);
   const grad = e.actual ? e.actual.grad : 'linear-gradient(135deg,#1a3a6b,#3483fa)';
   const emoji = e.actual ? e.actual.emoji : '\ud83c\udf81';
@@ -16269,6 +16273,51 @@ function tiendaRenderNivel() {
     + '</div>';
 }
 function tiendaAbrirNivel() { tnAbrirPerfil(); }
+// ---- 4.22.45: aviso del mes anterior (premio o "te faltó"), una vez por mes y por celular ----
+const _FIDE_NOMBRE_MES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+let _fideAvisoT = null;
+function _fideAvisoProgramar() {
+  if(_fideAvisoT) clearTimeout(_fideAvisoT);
+  _fideAvisoT = setTimeout(function(){ _fideAvisoT = null; try { _fideAvisoMesAnterior(); } catch(e) { console.warn('Aviso de niveles:', e); } }, 1500);
+}
+function _fideAvisoMesAnterior(hoy) {
+  if(!_ES_TIENDA_URL || _REL_ID) return;
+  if(!fideActiva() || !TC_CLI || !TC_CLI.id) return;
+  if(document.getElementById('fide-aviso-ov')) return;
+  hoy = hoy || new Date();
+  if(hoy.getDate() > 15) return;                       // despues del 15 ya es un mensaje viejo
+  const ant = new Date(hoy.getFullYear(), hoy.getMonth() - 1, 1);
+  const mesAnt = ant.getFullYear() + '-' + String(ant.getMonth() + 1).padStart(2, '0');
+  const clave = 'rev_fide_aviso_' + TC_CLI.id + '_' + mesAnt;
+  try { if(localStorage.getItem(clave)) return; } catch(e) { return; }
+  const gasto = fideGastoDelMes(TC_CLI.id, mesAnt);
+  if(!(gasto > 0)) return;                             // no compro por la tienda ese mes (o todavia no cargaron sus datos)
+  let nivel = null;
+  for(let i = 0; i < FIDE_NIVELES.length; i++) { if(gasto >= FIDE_NIVELES[i].umbral) { nivel = FIDE_NIVELES[i]; break; } }
+  const base = FIDE_NIVELES[FIDE_NIVELES.length - 1];   // el nivel mas bajo
+  const nomMes = _FIDE_NOMBRE_MES[ant.getMonth()];
+  let cab, titulo, cuerpo, boton;
+  if(nivel) {
+    cab = nivel.grad; titulo = '\ud83c\udf89 \u00a1Felicitaciones!';
+    cuerpo = 'En ' + nomMes + ' llegaste al nivel <b>' + nivel.nombre + '</b> ' + nivel.emoji + '<br>Te llev\u00e1s una <b>' + _tnEsc(nivel.premio) + '</b> con tu pr\u00f3ximo pedido.';
+    boton = '\u00a1Genial!';
+  } else {
+    cab = 'linear-gradient(135deg,#1a3a6b,#3483fa)'; titulo = '\u00a1Casi llegaste!';
+    cuerpo = 'En ' + nomMes + ' te faltaron <b>' + fmtPesos(base.umbral - gasto) + '</b> para llegar al nivel ' + base.nombre + ' ' + base.emoji + ' y llevarte una <b>' + _tnEsc(base.premio) + '</b>.<br>\u00a1Segu\u00ed intent\u00e1ndolo este mes!';
+    boton = 'Dale';
+  }
+  try { localStorage.setItem(clave, String(Date.now())); } catch(e) {}
+  const ov = document.createElement('div');
+  ov.id = 'fide-aviso-ov';
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:100000;display:flex;align-items:center;justify-content:center;padding:20px';
+  ov.innerHTML = '<div role="dialog" aria-modal="true" style="background:#fff;border-radius:18px;max-width:360px;width:100%;overflow:hidden;box-shadow:0 12px 40px rgba(0,0,0,.3);font-family:inherit">'
+    + '<div style="background:' + cab + ';color:#fff;padding:20px 18px 16px;text-align:center"><div style="font-size:42px;line-height:1">' + (nivel ? nivel.emoji : '\ud83c\udf81') + '</div><div style="font-size:20px;font-weight:900;margin-top:8px">' + titulo + '</div></div>'
+    + '<div style="padding:16px 18px 18px;text-align:center;font-size:15px;line-height:1.5;color:#14213d">' + cuerpo
+    + '<button type="button" onclick="_fideAvisoCerrar()" style="display:block;width:100%;margin-top:16px;background:#3483fa;color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:800;cursor:pointer;font-family:inherit">' + boton + '</button></div></div>';
+  ov.addEventListener('click', function(ev){ if(ev.target === ov) _fideAvisoCerrar(); });
+  document.body.appendChild(ov);
+}
+function _fideAvisoCerrar() { const ov = document.getElementById('fide-aviso-ov'); if(ov) ov.remove(); }
 function tiendaAbrirNivelViejo() {
   if(!fideActiva()) return;
   if(!TC_CLI || !TC_CLI.id) return;
