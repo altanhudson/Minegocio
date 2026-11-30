@@ -725,6 +725,15 @@
     return sn.docs.map(d => sinMod(d));
   };
   // Solo las facturas de ESE cliente (saldo, nivel y "Mis compras")
+  // 4.22.44: oferta relampago con cupo: facturas creadas desde un momento (para contar lo pedido)
+  window._fbFacturasDesde = async function(ts) {
+    const sn = await getDocs(query(v2col('invoices'), where('ts', '>=', ts)));
+    return sn.docs.map(d => sinMod(d));
+  };
+  window._fbLatidoTs = async function() {
+    const snap = await getDoc(v2meta());
+    return (snap.exists() && snap.data() && snap.data().ts) || 0;
+  };
   window._fbFacturasDeCliente = async function(cliId) {
     const sn = await getDocs(query(v2col('invoices'), where('clientId', '==', cliId)));
     return sn.docs.map(d => sinMod(d));
@@ -3546,6 +3555,13 @@ function _relParaCatalogo() {
     if(it.cant === 'de' && cn > 1) o.fracMin = cn;
     else if(it.cant === 'min' && cn > 1) o.relMin = cn;
     if(p.image && String(p.image).indexOf('data:') !== 0) o.image = p.image;
+    // 4.22.44: cupo (cantidad limitada). Agotado = no se puede pedir; si no, cuanto queda.
+    const cupo = Math.floor(Number(it.cupo) || 0);
+    if(cupo > 0) {
+      const rest = cupo - Math.floor(Number(it.vend) || 0);
+      if(it.agotado || rest <= 0) { o.sinStockManual = true; o.relAgotado = true; }
+      else o.relRest = rest;
+    }
     if(o.price > 0) prods.push(o);
   });
   if(!prods.length) return null;
@@ -3624,8 +3640,16 @@ function _relFila(it, i, editable) {
   const normal = (!p.relampago && Math.round(p.price) !== Math.round(it.precio)) ? '<div style="font-size:12px;color:var(--text3)">Precio normal ' + fmtPesos(p.price) + '</div>' : '';
   const cantTx = _relCantTxt(it);
   const cant = cantTx ? '<div style="font-size:12px;font-weight:700;color:#9a3412">' + cantTx + '</div>' : '';
+  // 4.22.44: cupo
+  const _cupo = Math.floor(Number(it.cupo) || 0);
+  const _rr = _relCfg();
+  const _cupoTxt = _cupo > 0
+    ? ((it.agotado || (it.vend || 0) >= _cupo) ? '<span style="color:#b91c1c;font-weight:800">AGOTADO</span> · ' : '') + 'Pedidas ' + Math.floor(it.vend || 0) + ' de ' + _cupo
+    : 'Cantidad libre';
+  const cupoH = '<div style="font-size:12px;color:var(--text3);margin-top:2px">' + _cupoTxt
+    + (!_relTerminada(_rr) ? ' <button onclick="relCupoEditar(' + i + ')" style="background:none;border:none;color:var(--accent);font-weight:700;font-size:12px;padding:0 2px;cursor:pointer;text-decoration:underline">' + (_cupo > 0 ? 'cambiar' : 'limitar') + '</button>' : '') + '</div>';
   return '<div style="display:flex;align-items:center;gap:10px;padding:8px 0;' + (i > 0 ? 'border-top:1px solid var(--border)' : '') + '">' + img
-    + '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">' + _tnEsc(p.name) + '</div><div style="color:var(--green);font-weight:800">' + fmtPesos(it.precio) + '</div>' + cant + normal + '</div>'
+    + '<div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px">' + _tnEsc(p.name) + '</div><div style="color:var(--green);font-weight:800">' + fmtPesos(it.precio) + '</div>' + cant + cupoH + normal + '</div>'
     + (editable ? '<button onclick="relQuitar(' + i + ')" style="background:none;border:none;font-size:18px;cursor:pointer;padding:6px">✕</button>' : '') + '</div>';
 }
 // 4.22.37: texto de la regla de cantidad de un producto de la oferta
@@ -3709,6 +3733,72 @@ function _relNombreCli(inv) {
   const n = String(inv.clientName || 'Cliente');
   return n.indexOf('Visitante') === 0 ? '📱 ' + n.replace('Visitante', '').trim() : n;
 }
+// ---- 4.22.44: cupo por producto (cantidad limitada) ----
+function relCupoEditar(i) {
+  const r = _relCfg();
+  const it = r.items[i]; if(!it) return;
+  const p = (S.products || []).find(function(x){ return x.id === it.prodId; });
+  const v = prompt('¿Cuántas unidades tenés de ' + (p ? p.name : 'este producto') + ' para la oferta?\n\nDejalo vacío para que la cantidad sea libre.', it.cupo ? String(it.cupo) : '');
+  if(v === null) return;
+  const t = String(v).trim();
+  if(t === '') { delete it.cupo; it.agotado = false; }
+  else {
+    const n = Number(t.replace(',', '.'));
+    if(!(n >= 1) || Math.floor(n) !== n || n > 99999) { toast('Poné un número entero'); return; }
+    it.cupo = n;
+    it.agotado = Math.floor(Number(it.vend) || 0) >= n;
+  }
+  _relGuardar();
+  relRender();
+  if(_relEnCurso(r)) { _relCupoCheck(true).then(function(){ return _relPublicarYa(); }).then(function(){ relRender(); }); }
+}
+let _relCupoCorriendo = false, _relCupoUltLatido = -1;
+// Cuenta lo pedido de cada producto con cupo (facturas del servidor + las de este celular)
+// y, si llego al cupo, lo marca agotado y vuelve a publicar la tienda.
+async function _relCupoCheck(forzar) {
+  if(_ES_TIENDA_URL || _relCupoCorriendo) return;
+  const r = S.config && S.config.relampago;
+  if(!_relEnCurso(r) || !r.inicio) return;
+  if(!(r.items || []).some(function(it){ return (Number(it.cupo) || 0) > 0; })) return;
+  _relCupoCorriendo = true;
+  try {
+    let lat = -1;
+    try { if(typeof window._fbLatidoTs === 'function') lat = await window._fbLatidoTs(); } catch(e) {}
+    if(!forzar && lat > 0 && lat === _relCupoUltLatido) return;   // nada nuevo en el servidor
+    const porId = {};
+    try {
+      if(typeof window._fbFacturasDesde === 'function' && navigator.onLine) {
+        (await window._fbFacturasDesde(r.inicio - 1000)).forEach(function(inv){ if(inv && inv.id) porId[inv.id] = inv; });
+      }
+    } catch(e) { console.warn('Cupo relampago: no se pudo leer el servidor', e); }
+    (S.invoices || []).forEach(function(inv){ if(inv && inv.id) porId[inv.id] = inv; });   // la version de este celular manda
+    const tope = r.hasta ? r.hasta + 5 * 60000 : Infinity;
+    const vend = {};
+    Object.keys(porId).forEach(function(k){
+      const inv = porId[k];
+      if(inv.type === 'presupuesto' || inv.status === 'cancelada') return;
+      if(String(inv.notes || '').indexOf('⚡ Oferta relámpago') !== 0) return;
+      if((inv.ts || 0) < r.inicio - 1000 || (inv.ts || 0) > tope) return;
+      (inv.items || []).forEach(function(x){ vend[x.prodId] = (vend[x.prodId] || 0) + (+x.qty || 0); });
+    });
+    let cambio = false;
+    r.items.forEach(function(it){
+      const v = Math.floor(vend[it.prodId] || 0);
+      if((it.vend || 0) !== v) { it.vend = v; cambio = true; }
+      const c = Math.floor(Number(it.cupo) || 0);
+      if(c > 0 && v >= c && !it.agotado) { it.agotado = true; cambio = true; }
+    });
+    if(lat > 0) _relCupoUltLatido = lat;
+    if(cambio) {
+      _relGuardar();
+      try { await _relPublicarYa(); } catch(e) {}
+      try { const m = document.getElementById('mrel'); if(m && m.classList.contains('open') && _relVista === 'main') relRender(); } catch(e) {}
+    }
+  } finally { _relCupoCorriendo = false; }
+}
+if(!_ES_TIENDA_URL) setInterval(function(){
+  try { if(document.visibilityState === 'visible') _relCupoCheck(false); } catch(e) {}
+}, 30000);
 function _relHtmlPedidos(r) {
   const peds = _relPedidos(r);
   let h = '<div style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px">Pedidos recibidos (' + peds.length + ')</div>';
@@ -3850,7 +3940,10 @@ function _relLeerForm() {
   if(g('rel-costo') !== undefined) n.costo = g('rel-costo');
   if(g('rel-prov') !== undefined) n.prov = g('rel-prov');
   if(g('rel-cant-n') !== undefined) n.cantN = g('rel-cant-n');
+  if(g('rel-cupo') !== undefined) n.cupo = g('rel-cupo');
+  const lim = document.getElementById('rel-lim'); if(lim) n.lim = lim.checked;
 }
+function relLimTog(v) { _relLeerForm(); _relNuevo.lim = !!v; relRender(); setTimeout(function(){ const e = document.getElementById('rel-cupo'); if(e && v && !e.value) e.focus(); }, 50); }
 function relCantModo(m) { _relLeerForm(); _relNuevo.cant = m; relRender(); setTimeout(function(){ const e = document.getElementById('rel-cant-n'); if(e && !e.value) e.focus(); }, 50); }
 function _relHtmlAgregar() {
   const n = _relNuevo || {};
@@ -3880,6 +3973,15 @@ function _relHtmlAgregar() {
       + '<div style="font-size:12px;color:var(--text3);margin-top:4px">' + (cm === 'min' ? 'El cliente arranca en esa cantidad y después suma de a 1.' : 'El cliente pide de a esa cantidad (10, 20, 30…).') + '</div>';
   } else {
     h += '<div style="font-size:12px;color:var(--text3);margin-top:4px">El cliente pide la cantidad que quiera.</div>';
+  }
+  h += '</div>';
+  // 4.22.44: limitar cantidad (cupo total de la oferta)
+  h += '<div class="form-group"><label style="display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;cursor:pointer"><input type="checkbox" id="rel-lim" onchange="relLimTog(this.checked)"' + (n.lim ? ' checked' : '') + ' style="width:22px;height:22px">Limitar cantidad</label>';
+  if(n.lim) {
+    h += '<div style="display:flex;align-items:center;gap:8px;margin-top:8px"><span style="font-size:15px">Tengo</span><input type="number" id="rel-cupo" inputmode="numeric" min="1" step="1" value="' + _tnEsc(n.cupo || '') + '" placeholder="0" style="width:100px"><span style="font-size:15px">unidades</span></div>'
+      + '<div style="font-size:12px;color:var(--text3);margin-top:4px">Cuando entre esa cantidad en pedidos, el producto aparece AGOTADO en la tienda.</div>';
+  } else {
+    h += '<div style="font-size:12px;color:var(--text3);margin-top:4px">Sin tildar, la cantidad es libre.</div>';
   }
   h += '</div>';
   if(!p) {
@@ -3961,7 +4063,13 @@ async function relConfirmarProducto() {
     cantN = Number(String(n.cantN || '').replace(',', '.'));
     if(!(cantN >= 2) || Math.floor(cantN) !== cantN || cantN > 9999) { toast('Poné la cantidad (un número entero, 2 o más)'); return; }
   }
-  const _relItem = function(id){ const o = { prodId: id, precio: precio }; if(cant !== 'libre') { o.cant = cant; o.n = cantN; } return o; };
+  // 4.22.44: cupo
+  let cupo = 0;
+  if(n.lim) {
+    cupo = Number(String(n.cupo || '').replace(',', '.'));
+    if(!(cupo >= 1) || Math.floor(cupo) !== cupo || cupo > 99999) { toast('Poné cuántas unidades tenés (número entero)'); return; }
+  }
+  const _relItem = function(id){ const o = { prodId: id, precio: precio }; if(cant !== 'libre') { o.cant = cant; o.n = cantN; } if(cupo > 0) o.cupo = cupo; return o; };
   if(n.prodId) {
     if(r.items.some(function(it){ return it.prodId === n.prodId; })) { toast('Ese producto ya está en la oferta'); return; }
     r.items.push(_relItem(n.prodId));
@@ -4277,6 +4385,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.44', f:'30/11/2026', t:[
+    'Oferta relámpago: al agregar un producto podés tildar "Limitar cantidad" y poner cuántas unidades tenés. Cuando entran esas unidades en pedidos, el producto aparece AGOTADO en la tienda.',
+    'Mientras la oferta está en curso y la app está abierta, cada 30 segundos se cuenta lo pedido en el servidor. En el panel ves "Pedidas X de Y" y podés poner o cambiar el límite con "limitar" / "cambiar", también en productos ya publicados.',
+    'La tienda no deja pedir más de lo que queda. Ojo: si entran varios pedidos casi al mismo tiempo, alguno puede pasarse por poco.'
+  ]},
   {v:'4.22.43', f:'28/11/2026', t:[
     'Facturas: en la ventanita de faltantes, "Más tarde" pasó a ser "🗑️ Descartar": los productos que faltaron se borran sin pasarlos a ningún día y la tarjeta deja de mostrar el aviso. El stock y el total no cambian (ya se habían corregido al marcar "Falta"). "Cerrar" deja el aviso para decidir después.',
     'Configuración → Tienda online: la explicación del horario de corte ahora está debajo del horario.'
@@ -16720,7 +16833,7 @@ function tiendaProdCardNueva(p) {
     comboHtml = '<div class="tn-combo">' + txt + (enGrupo ? '' : ' <button data-g="' + _tnEsc(gi.g) + '" onclick="tiendaVerGrupo(this.dataset.g)">Ver todos los ' + _tnEsc(gi.nombre) + '</button>') + '</div>';
   }
   let ctrl;
-  if(sinStock) ctrl = '<button class="tn-nodisp" disabled>No disponible por ahora</button>';
+  if(sinStock) ctrl = '<button class="tn-nodisp" disabled>' + (p.relAgotado ? 'Agotado' : 'No disponible por ahora') + '</button>';
   else if(hasVar) ctrl = '<button class="tn-var" data-tid="' + p.id + '" onclick="tiendaAdd(this.dataset.tid)">Elegir variante' + (qty ? ' · ' + qty + ' en tu pedido' : '') + '</button>';
   else {
     const bul = bq > 1 ? Math.floor(qty / bq) : 0;
@@ -16741,7 +16854,7 @@ function tiendaProdCardNueva(p) {
       + ((bq > 1 && qty > 0 && lbl === 'Unidades') ? '<div class="tn-resu">En tu pedido: ' + qty + (qty === 1 ? ' unidad' : ' unidades') + ' · ' + fmtPesos(tiendaGetPrice(p, qty) * qty) + '</div>' : '');
   }
   return '<div class="tn-pc' + (qty > 0 ? ' sel' : '') + '" data-prod-id="' + p.id + '">'
-    + (sinStock ? '<div class="tn-rib">SIN STOCK</div>' : '')
+    + (sinStock ? '<div class="tn-rib">' + (p.relAgotado ? 'AGOTADO' : 'SIN STOCK') + '</div>' : '')
     + '<div class="tn-pt">' + img + '<div class="tn-pi"><div class="tn-pn">' + _tnEsc(p.name) + (p.oferta ? '<span class="tn-ofb">OFERTA</span>' : '') + '</div>'
     + '<div class="tn-pb">' + sub + '</div>' + stk + precio + mayor + descHtml + '</div></div>' + comboHtml + ctrl + '</div>';
 }
@@ -17008,7 +17121,8 @@ function tiendaAdd(id) {
   if(p && p.variantes && p.variantes.length) { tiendaSelecVariante(id); return; }
   const step = stepDe(p);
   const _antes = TC[id]||0;
-  TC[id] = _relMinAplicar(p, (TC[id]||0) + step);
+  TC[id] = _relCapAplicar(p, _antes, _relMinAplicar(p, (TC[id]||0) + step));
+  if(!TC[id]) delete TC[id];
   _tnFlashBulto(tcProdId(id), _antes, TC[id], bultoDe(p));
   // Ocultar banner de orientación al primer producto agregado
   const hint = document.getElementById('tienda-hint');
@@ -17053,7 +17167,8 @@ function tiendaInc(id) {
   if(p && tcVariante(id) && _varSinStock(p, tcVariante(id))) { toast('Esta variante no tiene stock ahora'); return; }   // 4.22.39
   const step = stepDe(p);
   const _antes = TC[id]||0;
-  TC[id]=_relMinAplicar(p, (TC[id]||0)+step);
+  TC[id]=_relCapAplicar(p, _antes, _relMinAplicar(p, (TC[id]||0)+step));
+  if(!TC[id]) delete TC[id];
   _tnFlashBulto(tcProdId(id), _antes, TC[id], bultoDe(p));
   const cartBtn = document.getElementById('tienda-cart-btn');
   if(cartBtn) { cartBtn.style.transform='scale(1.2)'; cartBtn.style.transition='transform .15s'; setTimeout(()=>{ cartBtn.style.transform='scale(1)'; },200); }
@@ -17080,6 +17195,13 @@ function tiendaActBadge() {
 
 // 4.22.37: oferta relampago con minimo: el primer toque ya pone el minimo
 function _relMinAplicar(p, q) { return (p && p.relMin > 1 && q > 0 && q < p.relMin) ? p.relMin : q; }
+// 4.22.44: oferta relampago con cupo: no dejar pedir mas de lo que queda
+function _relCapAplicar(p, antes, q) {
+  const rest = p && p.relRest > 0 ? p.relRest : 0;
+  if(!rest || q <= rest) return q;
+  try { toast('Quedan solo ' + rest + ' unidades de este producto'); } catch(e) {}
+  return antes <= rest ? antes : rest;
+}
 // ---- 4.22.31: medio cartón (la unidad de la categoría especial se puede pedir de a ½) ----
 function stepDe(p) {
   if(p && p.mitad) return 0.5;
@@ -17405,6 +17527,7 @@ async function tiendaConfirmar() {
       const fm = (p.fracMin && p.fracMin > 1) ? p.fracMin : 0;
       if(p.relMin > 1 && qty < p.relMin) { alert('"'+p.name+'" se pide desde '+p.relMin+' unidades. Corregí la cantidad y volvé a confirmar.'); return; }
       if(fm && Math.abs(qty / fm - Math.round(qty / fm)) > 1e-9) { alert('"'+p.name+'" se vende de a '+fm+' unidades. Corregí la cantidad y volvé a confirmar.'); return; }
+      if(p.relRest > 0 && qty > p.relRest) { alert('De "'+p.name+'" quedan solo '+p.relRest+' unidades. Corregí la cantidad y volvé a confirmar.'); return; }
     }
   }
   // Verificar si hay productos con variantes pero sin variante elegida
