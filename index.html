@@ -3823,11 +3823,44 @@ function _relHtmlPedidos(r) {
     h += '<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;' + (i > 0 ? 'border-top:1px solid var(--border)' : '') + '"><span style="font-weight:600">' + _tnEsc(p.name) + '</span><span style="font-weight:800;color:' + (q ? 'var(--green)' : 'var(--text3)') + ';white-space:nowrap">' + q + ' u. · ' + fmtPesos(q * it.precio) + '</span></div>';
   });
   h += '<div style="display:flex;justify-content:space-between;padding:8px 0;border-top:2px solid var(--border);font-weight:800"><span>Total (' + totalUn + ' u.)</span><span>' + fmtPesos(totalPesos) + '</span></div></div>';
+  h += _relHtmlFaltaComprar(r);
   h += '<div style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin:2px 0 6px">Quién pidió qué</div><div class="card" style="padding:4px 12px;margin-bottom:12px">';
   peds.slice().sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); }).forEach(function(inv, i){
     const lin = (inv.items || []).map(function(it){ return _tnEsc(it.desc || '') + ' ×' + it.qty; }).join(', ');
     h += '<div style="padding:8px 0;' + (i > 0 ? 'border-top:1px solid var(--border)' : '') + '"><div style="display:flex;justify-content:space-between;gap:8px"><b>' + _tnEsc(_relNombreCli(inv)) + '</b><span style="font-weight:700">' + fmtPesos(inv.total || 0) + '</span></div><div style="font-size:13px;color:var(--text3)">' + lin + '</div></div>';
   });
+  return h + '</div>';
+}
+// 4.22.46b: lo que falta comprar de cada producto de la oferta, con la MISMA cuenta que la
+// Lista de compras (stock actual, faltantes pendientes y stock minimo). Es lo que falta en
+// total, no solo por la oferta: el stock ya tiene restados tambien los pedidos comunes.
+function _relHtmlFaltaComprar(r) {
+  const pend = {};
+  (S.invoices || []).forEach(function(inv){
+    if(!inv || inv.status === 'cancelada' || inv.type === 'presupuesto') return;
+    try { _fFalts(inv).forEach(function(f){ const q = Number(f && f.qty) || 0; if(f && f.prodId && !f.variante && q > 0) pend[f.prodId] = (pend[f.prodId] || 0) + q; }); } catch(e) {}
+  });
+  const ocultos = (S.listaCompras && S.listaCompras.ocultos) || [];
+  const provOcultos = {};
+  const filas = [];
+  r.items.forEach(function(it){
+    const p = (S.products || []).find(function(x){ return x.id === it.prodId; });
+    if(!p || (p.variantes && p.variantes.length)) return;
+    const st = (Number(p.stock) || 0) - (pend[p.id] || 0);
+    const falta = p.minStock > 0 ? (p.minStock - st) : -st;
+    if(!(falta > 0)) return;
+    (p.suppliers || []).forEach(function(pv){ if(ocultos.indexOf(pv) >= 0) provOcultos[pv] = 1; });
+    filas.push({ n: p.name, f: Math.ceil(falta) });
+  });
+  let h = '<div style="font-size:12px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin:2px 0 2px">Falta comprar</div>'
+    + '<div style="font-size:12px;color:var(--text3);margin-bottom:6px">Según tu stock (incluye también lo que falta de pedidos comunes; es lo mismo que la Lista de compras)</div>';
+  if(!filas.length) return h + '<div class="card" style="padding:12px 14px;margin-bottom:12px;color:var(--green);font-weight:700;font-size:14px">✓ Con tu stock alcanza para todo lo pedido</div>';
+  h += '<div class="card" style="padding:6px 12px;margin-bottom:12px;border:1.5px solid #fdba74">';
+  filas.forEach(function(x, i){
+    h += '<div style="display:flex;justify-content:space-between;gap:8px;padding:7px 0;' + (i > 0 ? 'border-top:1px solid var(--border)' : '') + '"><span style="font-weight:600">' + _tnEsc(x.n) + '</span><span style="font-weight:800;color:#c2410c;white-space:nowrap">' + x.f + ' u.</span></div>';
+  });
+  const nomOc = Object.keys(provOcultos).map(function(id){ const pv = (S.proveedores || []).find(function(x){ return x.id === id; }); return pv ? pv.name : id; });
+  if(nomOc.length) h += '<div style="font-size:12.5px;color:#9a3412;background:#fff7ed;border-radius:8px;padding:8px 10px;margin:4px 0 6px">Ojo: ' + _tnEsc(nomOc.join(', ')) + (nomOc.length > 1 ? ' están ocultos' : ' está oculto') + ' en la Lista de compras. Para verlo ahí, tocá "Mostrar proveedor oculto".</div>';
   return h + '</div>';
 }
 function _relProdUsado(id) {
@@ -4392,7 +4425,8 @@ window.testersGuardar = function(){
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
   {v:'4.22.46', f:'30/11/2026', t:[
-    'Oferta relámpago: el "Total" de Pedidos recibidos ahora suma solo los productos de la oferta. Antes, si unificabas una factura de la oferta con un pedido común, el total incluía también los productos comunes.'
+    'Oferta relámpago: el "Total" de Pedidos recibidos ahora suma solo los productos de la oferta. Antes, si unificabas una factura de la oferta con un pedido común, el total incluía también los productos comunes.',
+    'Oferta relámpago: nuevo bloque "Falta comprar" entre Pedidos recibidos y Quién pidió qué. Muestra lo que falta de cada producto según tu stock (la misma cuenta que la Lista de compras) y avisa si el proveedor está oculto en la Lista de compras.'
   ]},
   {v:'4.22.45', f:'30/11/2026', t:[
     'Tienda: del 1 al 15 de cada mes, la primera vez que un cliente entra le aparece un cartel con el resultado del mes anterior: si llegó a un nivel, "¡Felicitaciones!" con su premio; si no, cuánto le faltó para el primer nivel. Sale una sola vez por mes en cada celular y solo a quienes compraron por la tienda ese mes.'
