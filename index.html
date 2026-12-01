@@ -1951,11 +1951,17 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
             <input type="checkbox" id="cfg-tauto-on" onchange="saveCfgTiendaAuto()" style="width:26px;height:26px;flex:none">
           </div>
           <div id="cfg-tauto-box" style="display:none;margin-top:12px">
-            <div style="font-size:13px;font-weight:600;margin-bottom:6px">Días que abre</div>
-            <div id="cfg-tauto-dias" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">
+              <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="radio" name="cfg-tauto-tipo" value="dias" onchange="cfgTiendaAutoTipo('dias')" style="width:20px;height:20px">Los días que tildo, con el mismo horario</label>
+              <label style="display:flex;align-items:center;gap:8px;font-size:14px;cursor:pointer"><input type="radio" name="cfg-tauto-tipo" value="semanal" onchange="cfgTiendaAutoTipo('semanal')" style="width:20px;height:20px">De corrido, de un día a otro</label>
+            </div>
+            <div id="cfg-tauto-wrap-dias">
+              <div style="font-size:13px;font-weight:600;margin-bottom:6px">Días que abre</div>
+              <div id="cfg-tauto-dias" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            </div>
             <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap">
-              <label style="font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px">Abre a las<input type="time" id="cfg-tauto-abre" value="08:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></label>
-              <label style="font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px">Cierra a las<input type="time" id="cfg-tauto-cierra" value="20:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></label>
+              <div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600"><label for="cfg-tauto-abre" id="cfg-tauto-lbl-abre">Abre a las</label><select id="cfg-tauto-adia" onchange="saveCfgTiendaAuto()" aria-label="Día que abre" style="display:none;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></select><input type="time" id="cfg-tauto-abre" value="08:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></div>
+              <div style="display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600"><label for="cfg-tauto-cierra" id="cfg-tauto-lbl-cierra">Cierra a las</label><select id="cfg-tauto-cdia" onchange="saveCfgTiendaAuto()" aria-label="Día que cierra" style="display:none;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></select><input type="time" id="cfg-tauto-cierra" value="20:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></div>
             </div>
             <div id="cfg-tauto-estado" style="font-size:12.5px;color:var(--text3);margin-top:10px"></div>
           </div>
@@ -4440,6 +4446,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.48', f:'30/11/2026', t:[
+    'Tienda: el horario automático ahora tiene dos formas. "Los días que tildo, con el mismo horario" (como antes) o "De corrido, de un día a otro": por ejemplo abre el domingo a las 20:00 y cierra el sábado a las 12:00, sin cortes en el medio.'
+  ]},
   {v:'4.22.47', f:'30/11/2026', t:[
     'Tienda: en Configuración → Tienda online podés activar "Abrir y cerrar automáticamente", elegir los días y el horario de apertura y cierre. La tienda abre y cierra sola aunque tu celular esté apagado.',
     'Con la tienda cerrada por horario, el cliente ve cuándo abre ("Abrimos mañana a las 8:00"). Los botones Abierta/Cerrada del Inicio siguen funcionando: el cambio a mano vale hasta el próximo cambio del horario.'
@@ -15604,19 +15613,39 @@ const _TA_DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','s�
 function _tAutoMin(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '')); return m ? (+m[1]) * 60 + (+m[2]) : -1; }
 function _tAutoCfg() {
   const a = S.config && S.config.tiendaAuto;
-  if(!a || !a.on || !Array.isArray(a.dias) || !a.dias.length) return null;
+  if(!a || !a.on) return null;
   const ab = _tAutoMin(a.abre), ci = _tAutoMin(a.cierra);
-  if(ab < 0 || ci < 0 || ci <= ab) return null;
+  if(ab < 0 || ci < 0) return null;
+  if(a.tipo === 'semanal') {
+    // 4.22.48: de corrido, de un dia a otro (ej. domingo 20:00 -> sabado 12:00)
+    if(!(a.abreDia >= 0 && a.abreDia <= 6 && a.cierraDia >= 0 && a.cierraDia <= 6)) return null;
+    if(a.abreDia * 1440 + ab === a.cierraDia * 1440 + ci) return null;
+    return a;
+  }
+  if(!Array.isArray(a.dias) || !a.dias.length || ci <= ab) return null;
   return a;
 }
 function _tAutoAbierta(a, d) {
-  if(a.dias.indexOf(d.getDay()) < 0) return false;
   const m = d.getHours() * 60 + d.getMinutes();
+  if(a.tipo === 'semanal') {
+    const w = d.getDay() * 1440 + m, A = a.abreDia * 1440 + _tAutoMin(a.abre), C = a.cierraDia * 1440 + _tAutoMin(a.cierra);
+    return A < C ? (w >= A && w < C) : (w >= A || w < C);
+  }
+  if(a.dias.indexOf(d.getDay()) < 0) return false;
   return m >= _tAutoMin(a.abre) && m < _tAutoMin(a.cierra);
 }
 function _tAutoEn(d0, dias, hhmm) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + dias); const m = _tAutoMin(hhmm); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
+// Proxima vez (despues de now) que es <dia de la semana> a las <hhmm>
+function _tAutoSig(now, dia, hhmm) {
+  for(let i = 0; i < 9; i++) { const d = _tAutoEn(now, i, hhmm); if(d.getDay() === dia && d > now) return d; }
+  return null;
+}
 // Proximo momento en que el horario abre o cierra
 function _tAutoProxCambio(a, now) {
+  if(a.tipo === 'semanal') {
+    const x = _tAutoSig(now, a.abreDia, a.abre), y = _tAutoSig(now, a.cierraDia, a.cierra);
+    return (x && y) ? (x < y ? x : y) : (x || y);
+  }
   for(let i = 0; i < 9; i++) {
     const d = _tAutoEn(now, i, '00:00');
     if(a.dias.indexOf(d.getDay()) < 0) continue;
@@ -15627,6 +15656,7 @@ function _tAutoProxCambio(a, now) {
   return null;
 }
 function _tAutoProxApertura(a, now) {
+  if(a.tipo === 'semanal') return _tAutoSig(now, a.abreDia, a.abre);
   for(let i = 0; i < 9; i++) {
     const d = _tAutoEn(now, i, '00:00');
     if(a.dias.indexOf(d.getDay()) < 0) continue;
@@ -15703,20 +15733,43 @@ function cfgTiendaAutoCargar() {
   const a = (S.config && S.config.tiendaAuto) || {};
   const on = document.getElementById('cfg-tauto-on'); if(!on) return;
   on.checked = !!a.on;
+  const tipo = a.tipo === 'semanal' ? 'semanal' : 'dias';
+  document.querySelectorAll('input[name="cfg-tauto-tipo"]').forEach(function(x){ x.checked = x.value === tipo; });
   const dias = Array.isArray(a.dias) ? a.dias : [1,2,3,4,5,6];
   const orden = [1,2,3,4,5,6,0], letras = {1:'L',2:'M',3:'M',4:'J',5:'V',6:'S',0:'D'};
   document.getElementById('cfg-tauto-dias').innerHTML = orden.map(function(d){
     return '<label style="display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700;cursor:pointer;min-width:38px"><input type="checkbox" class="cfg-tauto-dia" value="' + d + '"' + (dias.indexOf(d) >= 0 ? ' checked' : '') + ' onchange="saveCfgTiendaAuto()" style="width:24px;height:24px" aria-label="' + _TA_DIAS[d] + '">' + letras[d] + '</label>';
   }).join('');
-  if(a.abre) document.getElementById('cfg-tauto-abre').value = a.abre;
-  if(a.cierra) document.getElementById('cfg-tauto-cierra').value = a.cierra;
+  const opts = function(sel){ return orden.map(function(d){ return '<option value="' + d + '"' + (d === sel ? ' selected' : '') + '>' + _TA_DIAS[d].charAt(0).toUpperCase() + _TA_DIAS[d].slice(1) + '</option>'; }).join(''); };
+  document.getElementById('cfg-tauto-adia').innerHTML = opts(a.abreDia >= 0 ? a.abreDia : 0);
+  document.getElementById('cfg-tauto-cdia').innerHTML = opts(a.cierraDia >= 0 ? a.cierraDia : 6);
+  const def = tipo === 'semanal' ? ['20:00','12:00'] : ['08:00','20:00'];
+  document.getElementById('cfg-tauto-abre').value = a.abre || def[0];
+  document.getElementById('cfg-tauto-cierra').value = a.cierra || def[1];
+  _tAutoMostrarTipo(tipo);
   document.getElementById('cfg-tauto-box').style.display = a.on ? 'block' : 'none';
   _tAutoEstadoTxt();
+}
+function _tAutoMostrarTipo(tipo) {
+  const sem = tipo === 'semanal';
+  const d = document.getElementById('cfg-tauto-wrap-dias'); if(d) d.style.display = sem ? 'none' : 'block';
+  ['cfg-tauto-adia','cfg-tauto-cdia'].forEach(function(id){ const e = document.getElementById(id); if(e) e.style.display = sem ? 'block' : 'none'; });
+  const ta = document.getElementById('cfg-tauto-lbl-abre'), tc = document.getElementById('cfg-tauto-lbl-cierra');
+  if(ta) ta.textContent = sem ? 'Abre el' : 'Abre a las';
+  if(tc) tc.textContent = sem ? 'Cierra el' : 'Cierra a las';
+}
+function cfgTiendaAutoTipo(tipo) {
+  // al cambiar de tipo, horarios de ejemplo que tengan sentido
+  const ab = document.getElementById('cfg-tauto-abre'), ci = document.getElementById('cfg-tauto-cierra');
+  if(tipo === 'semanal') { if(ab) ab.value = '20:00'; if(ci) ci.value = '12:00'; }
+  else { if(ab) ab.value = '08:00'; if(ci) ci.value = '20:00'; }
+  _tAutoMostrarTipo(tipo);
+  saveCfgTiendaAuto();
 }
 function _tAutoEstadoTxt() {
   const el = document.getElementById('cfg-tauto-estado'); if(!el) return;
   const a = _tAutoCfg();
-  if(!a) { el.textContent = (S.config && S.config.tiendaAuto && S.config.tiendaAuto.on) ? 'Elegí al menos un día y un horario donde el cierre sea después de la apertura.' : ''; return; }
+  if(!a) { el.textContent = (S.config && S.config.tiendaAuto && S.config.tiendaAuto.on) ? 'Revisá el horario: falta elegir días, o la apertura y el cierre no tienen sentido.' : ''; return; }
   const now = new Date(), modo = _tAutoModo(now);
   const prox = _tAutoProxEfectivo(now);
   el.innerHTML = 'Ahora: <b>' + (modo === 'abierta' ? '🟢 abierta' : '🔴 cerrada') + '</b>' + (a.man && a.man.hasta > now.getTime() ? ' (la cambiaste a mano)' : '')
@@ -15725,16 +15778,18 @@ function _tAutoEstadoTxt() {
 function saveCfgTiendaAuto() {
   S.config = S.config || {};
   const on = !!(document.getElementById('cfg-tauto-on') || {}).checked;
+  const box = document.getElementById('cfg-tauto-box'); if(box) box.style.display = on ? 'block' : 'none';
+  if(on && document.querySelectorAll('.cfg-tauto-dia').length === 0) { cfgTiendaAutoCargar(); }
+  const tSel = document.querySelector('input[name="cfg-tauto-tipo"]:checked');
+  const tipo = tSel && tSel.value === 'semanal' ? 'semanal' : 'dias';
   const dias = [].slice.call(document.querySelectorAll('.cfg-tauto-dia')).filter(function(x){ return x.checked; }).map(function(x){ return +x.value; });
   const abre = (document.getElementById('cfg-tauto-abre') || {}).value || '08:00';
   const cierra = (document.getElementById('cfg-tauto-cierra') || {}).value || '20:00';
-  const box = document.getElementById('cfg-tauto-box'); if(box) box.style.display = on ? 'block' : 'none';
-  if(on && document.querySelectorAll('.cfg-tauto-dia').length === 0) { cfgTiendaAutoCargar(); }
-  const diasOk = document.querySelectorAll('.cfg-tauto-dia').length ? dias : [1,2,3,4,5,6];
-  S.config.tiendaAuto = { on: on, dias: diasOk, abre: abre, cierra: cierra, man: null, ts: Date.now() };
+  const abreDia = +((document.getElementById('cfg-tauto-adia') || {}).value || 0);
+  const cierraDia = +((document.getElementById('cfg-tauto-cdia') || {}).value || 6);
+  S.config.tiendaAuto = { on: on, tipo: tipo, dias: dias, abre: abre, cierra: cierra, abreDia: abreDia, cierraDia: cierraDia, man: null, ts: Date.now() };
   _tAutoGuardar();
-  if(on && _tAutoMin(cierra) <= _tAutoMin(abre)) toast('El cierre tiene que ser después de la apertura');
-  else if(on && !diasOk.length) toast('Elegí al menos un día');
+  if(on && !_tAutoCfg()) toast(tipo === 'semanal' ? 'La apertura y el cierre no pueden ser el mismo momento' : (!dias.length ? 'Elegí al menos un día' : 'El cierre tiene que ser después de la apertura'));
   else toast(on ? '⏰ Horario automático guardado' : 'Horario automático apagado');
   _tAutoEstadoTxt();
   try{ updTiendaModoUI(); }catch(e){}
