@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -1387,6 +1387,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
           <button onclick="setTiendaModo('abierta')" id="tmodo-abierta" style="flex:1;padding:8px 4px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;border:2px solid #16a34a;background:#dcfce7;color:#166534">🟢 Abierta</button>
           <button onclick="setTiendaModo('cerrada')" id="tmodo-cerrada" style="flex:1;padding:8px 4px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;border:2px solid #dc2626;background:#fee2e2;color:#991b1b">🔴 Cerrada</button>
         </div>
+        <div id="tmodo-auto-info" style="display:none;font-size:12.5px;color:var(--text3);margin-top:-4px"></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap">
           <button onclick="tiendaCompartirLink()" style="flex:1;padding:10px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer">📤 Compartir link</button>
           <button onclick="generarFlyer()" style="flex:1;padding:10px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer">📢 Generar flyer</button>
@@ -1943,6 +1944,21 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div style="display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)">
           <label for="cfg-stock-todos" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">🔢 Mostrar el stock de todos los productos<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Tus clientes ven "Stock: N" (con menos de 10, "¡Últimas N!"). En cada producto podés ocultarlo. No aplica a productos con variantes.</span></label>
           <input type="checkbox" id="cfg-stock-todos" onchange="saveCfgStockTienda(this.checked)" style="width:26px;height:26px;flex:none">
+        </div>
+        <div style="padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)">
+          <div style="display:flex;align-items:center;gap:12px">
+            <label for="cfg-tauto-on" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">⏰ Abrir y cerrar automáticamente<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">La tienda abre y cierra sola los días y horarios que elijas, aunque tu celular esté apagado.</span></label>
+            <input type="checkbox" id="cfg-tauto-on" onchange="saveCfgTiendaAuto()" style="width:26px;height:26px;flex:none">
+          </div>
+          <div id="cfg-tauto-box" style="display:none;margin-top:12px">
+            <div style="font-size:13px;font-weight:600;margin-bottom:6px">Días que abre</div>
+            <div id="cfg-tauto-dias" style="display:flex;gap:6px;flex-wrap:wrap"></div>
+            <div style="display:flex;gap:12px;margin-top:12px;flex-wrap:wrap">
+              <label style="font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px">Abre a las<input type="time" id="cfg-tauto-abre" value="08:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></label>
+              <label style="font-size:13px;font-weight:600;display:flex;flex-direction:column;gap:4px">Cierra a las<input type="time" id="cfg-tauto-cierra" value="20:00" onchange="saveCfgTiendaAuto()" style="padding:8px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text)"></label>
+            </div>
+            <div id="cfg-tauto-estado" style="font-size:12.5px;color:var(--text3);margin-top:10px"></div>
+          </div>
         </div>
         <div style="display:flex;align-items:center;gap:12px">
           <label style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Horario de corte<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Pedidos recibidos después de este horario se facturan para el día siguiente.</span></label>
@@ -4424,6 +4440,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.47', f:'30/11/2026', t:[
+    'Tienda: en Configuración → Tienda online podés activar "Abrir y cerrar automáticamente", elegir los días y el horario de apertura y cierre. La tienda abre y cierra sola aunque tu celular esté apagado.',
+    'Con la tienda cerrada por horario, el cliente ve cuándo abre ("Abrimos mañana a las 8:00"). Los botones Abierta/Cerrada del Inicio siguen funcionando: el cambio a mano vale hasta el próximo cambio del horario.'
+  ]},
   {v:'4.22.46', f:'30/11/2026', t:[
     'Oferta relámpago: el "Total" de Pedidos recibidos ahora suma solo los productos de la oferta. Antes, si unificabas una factura de la oferta con un pedido común, el total incluía también los productos comunes.',
     'Oferta relámpago: nuevo bloque "Falta comprar" entre Pedidos recibidos y Quién pidió qué. Muestra lo que falta de cada producto según tu stock (la misma cuenta que la Lista de compras) y avisa si el proveedor está oculto en la Lista de compras.'
@@ -4864,6 +4884,7 @@ function showPage(p) {
     try{ renderBannersList(); }catch(e){}
     try{ cfgNegocioCargar(); }catch(e){}
     try{ cfgStockTiendaCargar(); }catch(e){}
+    try{ cfgTiendaAutoCargar(); }catch(e){}
     try{ cfgFactCargar(); }catch(e){}
     try{
       const inp = document.getElementById('cfg-horario-corte');
@@ -15576,21 +15597,147 @@ let TC_PHONE = ''; // teléfono ingresado
 let T_VISTA = 'login'; // login | catalogo | carrito
 
 // ========== MODO TIENDA ==========
+// ---- 4.22.47: apertura y cierre automaticos (mismo horario para los dias tildados) ----
+// S.config.tiendaAuto = { on, dias:[0..6 (0=domingo)], abre:'HH:MM', cierra:'HH:MM', man:{modo,hasta}|null, ts }
+// La tienda lo calcula con la hora del celular de cada cliente: no depende del celular del dueno.
+const _TA_DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+function _tAutoMin(hhmm) { const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '')); return m ? (+m[1]) * 60 + (+m[2]) : -1; }
+function _tAutoCfg() {
+  const a = S.config && S.config.tiendaAuto;
+  if(!a || !a.on || !Array.isArray(a.dias) || !a.dias.length) return null;
+  const ab = _tAutoMin(a.abre), ci = _tAutoMin(a.cierra);
+  if(ab < 0 || ci < 0 || ci <= ab) return null;
+  return a;
+}
+function _tAutoAbierta(a, d) {
+  if(a.dias.indexOf(d.getDay()) < 0) return false;
+  const m = d.getHours() * 60 + d.getMinutes();
+  return m >= _tAutoMin(a.abre) && m < _tAutoMin(a.cierra);
+}
+function _tAutoEn(d0, dias, hhmm) { const d = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + dias); const m = _tAutoMin(hhmm); d.setHours(Math.floor(m / 60), m % 60, 0, 0); return d; }
+// Proximo momento en que el horario abre o cierra
+function _tAutoProxCambio(a, now) {
+  for(let i = 0; i < 9; i++) {
+    const d = _tAutoEn(now, i, '00:00');
+    if(a.dias.indexOf(d.getDay()) < 0) continue;
+    const ab = _tAutoEn(now, i, a.abre), ci = _tAutoEn(now, i, a.cierra);
+    if(ab > now) return ab;
+    if(ci > now) return ci;
+  }
+  return null;
+}
+function _tAutoProxApertura(a, now) {
+  for(let i = 0; i < 9; i++) {
+    const d = _tAutoEn(now, i, '00:00');
+    if(a.dias.indexOf(d.getDay()) < 0) continue;
+    const ab = _tAutoEn(now, i, a.abre);
+    if(ab > now) return ab;
+  }
+  return null;
+}
+function _tAutoCuando(dt, now) {
+  if(!dt) return '';
+  const h = String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
+  const dd = Math.round((new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400000);
+  return (dd === 0 ? 'hoy' : dd === 1 ? 'mañana' : 'el ' + _TA_DIAS[dt.getDay()]) + ' a las ' + h;
+}
+// Modo que manda el horario (con el cambio manual si sigue vigente). null = sin automatico.
+function _tAutoModo(now) {
+  const a = _tAutoCfg(); if(!a) return null;
+  now = now || new Date();
+  if(a.man && a.man.modo && a.man.hasta && now.getTime() < a.man.hasta) return a.man.modo;
+  return _tAutoAbierta(a, now) ? 'abierta' : 'cerrada';
+}
+// Proximo momento en que la tienda REALMENTE cambia (teniendo en cuenta el cambio manual)
+function _tAutoProxEfectivo(now) {
+  const a = _tAutoCfg(); if(!a) return null;
+  now = now || new Date();
+  const modo = _tAutoModo(now);
+  let t = now;
+  for(let i = 0; i < 30; i++) {
+    let c = _tAutoProxCambio(a, t);
+    if(a.man && a.man.hasta > t.getTime() && (!c || a.man.hasta < c.getTime())) c = new Date(a.man.hasta);
+    if(!c) return null;
+    if(_tAutoModo(new Date(c.getTime() + 1000)) !== modo) return c;
+    t = new Date(c.getTime() + 1000);
+  }
+  return null;
+}
 function getTiendaModo() {
   if(window._tiendaPausada && window._tiendaPausada()) return 'cerrada';   // 4.7.0: el negocio no tiene suscripcion
   if(_REL_ID) return 'abierta';   // 4.22.28: la oferta relampago toma pedidos aunque la tienda este cerrada (se controla con su hora de fin)
   // 'solo_vista' era un modo viejo que se unificó con 'cerrada'. Si quedó guardado
   // de antes, se trata como cerrada para no dejar la tienda abierta por error.
   if(S.tiendaModo === 'solo_vista') return 'cerrada';
+  const _am = _tAutoModo(); if(_am) return _am;   // 4.22.47
   return S.tiendaModo || 'abierta';
 }
 
 function setTiendaModo(modo) {
   S.tiendaModo = modo;
   save(['tiendaModo'], true);
-  updTiendaModoUI();
   const labels = {abierta:'Abierta', cerrada:'Cerrada'};
+  // 4.22.47: con el automatico prendido, el boton vale hasta el proximo cambio del horario
+  const a = _tAutoCfg();
+  if(a) {
+    const now = new Date();
+    const prog = _tAutoAbierta(a, now) ? 'abierta' : 'cerrada';
+    const prox = _tAutoProxCambio(a, now);
+    a.man = (modo === prog || !prox) ? null : { modo: modo, hasta: prox.getTime() };
+    a.ts = Date.now();
+    _tAutoGuardar();
+    updTiendaModoUI();
+    const _pe = _tAutoProxEfectivo(now);
+    toast('Tienda: ' + labels[modo] + (a.man && _pe ? ' hasta ' + _tAutoCuando(_pe, now) + ' (después sigue el horario)' : ''));
+    return;
+  }
+  updTiendaModoUI();
   toast('Tienda: ' + labels[modo]);
+}
+function _tAutoGuardar() {
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+}
+function cfgTiendaAutoCargar() {
+  const a = (S.config && S.config.tiendaAuto) || {};
+  const on = document.getElementById('cfg-tauto-on'); if(!on) return;
+  on.checked = !!a.on;
+  const dias = Array.isArray(a.dias) ? a.dias : [1,2,3,4,5,6];
+  const orden = [1,2,3,4,5,6,0], letras = {1:'L',2:'M',3:'M',4:'J',5:'V',6:'S',0:'D'};
+  document.getElementById('cfg-tauto-dias').innerHTML = orden.map(function(d){
+    return '<label style="display:flex;flex-direction:column;align-items:center;gap:2px;font-size:12px;font-weight:700;cursor:pointer;min-width:38px"><input type="checkbox" class="cfg-tauto-dia" value="' + d + '"' + (dias.indexOf(d) >= 0 ? ' checked' : '') + ' onchange="saveCfgTiendaAuto()" style="width:24px;height:24px" aria-label="' + _TA_DIAS[d] + '">' + letras[d] + '</label>';
+  }).join('');
+  if(a.abre) document.getElementById('cfg-tauto-abre').value = a.abre;
+  if(a.cierra) document.getElementById('cfg-tauto-cierra').value = a.cierra;
+  document.getElementById('cfg-tauto-box').style.display = a.on ? 'block' : 'none';
+  _tAutoEstadoTxt();
+}
+function _tAutoEstadoTxt() {
+  const el = document.getElementById('cfg-tauto-estado'); if(!el) return;
+  const a = _tAutoCfg();
+  if(!a) { el.textContent = (S.config && S.config.tiendaAuto && S.config.tiendaAuto.on) ? 'Elegí al menos un día y un horario donde el cierre sea después de la apertura.' : ''; return; }
+  const now = new Date(), modo = _tAutoModo(now);
+  const prox = _tAutoProxEfectivo(now);
+  el.innerHTML = 'Ahora: <b>' + (modo === 'abierta' ? '🟢 abierta' : '🔴 cerrada') + '</b>' + (a.man && a.man.hasta > now.getTime() ? ' (la cambiaste a mano)' : '')
+    + (prox ? ' · ' + (modo === 'abierta' ? 'Cierra ' : 'Abre ') + _tAutoCuando(prox, now) : '');
+}
+function saveCfgTiendaAuto() {
+  S.config = S.config || {};
+  const on = !!(document.getElementById('cfg-tauto-on') || {}).checked;
+  const dias = [].slice.call(document.querySelectorAll('.cfg-tauto-dia')).filter(function(x){ return x.checked; }).map(function(x){ return +x.value; });
+  const abre = (document.getElementById('cfg-tauto-abre') || {}).value || '08:00';
+  const cierra = (document.getElementById('cfg-tauto-cierra') || {}).value || '20:00';
+  const box = document.getElementById('cfg-tauto-box'); if(box) box.style.display = on ? 'block' : 'none';
+  if(on && document.querySelectorAll('.cfg-tauto-dia').length === 0) { cfgTiendaAutoCargar(); }
+  const diasOk = document.querySelectorAll('.cfg-tauto-dia').length ? dias : [1,2,3,4,5,6];
+  S.config.tiendaAuto = { on: on, dias: diasOk, abre: abre, cierra: cierra, man: null, ts: Date.now() };
+  _tAutoGuardar();
+  if(on && _tAutoMin(cierra) <= _tAutoMin(abre)) toast('El cierre tiene que ser después de la apertura');
+  else if(on && !diasOk.length) toast('Elegí al menos un día');
+  else toast(on ? '⏰ Horario automático guardado' : 'Horario automático apagado');
+  _tAutoEstadoTxt();
+  try{ updTiendaModoUI(); }catch(e){}
 }
 
 function updTiendaModoUI() {
@@ -15602,6 +15749,20 @@ function updTiendaModoUI() {
   };
   const cfg = configs[modo] || configs.abierta;
   if(badge) { badge.textContent = cfg.text; badge.style.background = cfg.bg; badge.style.color = cfg.color; }
+  // 4.22.47: info del horario automatico en la tarjeta de Inicio
+  try {
+    const inf = document.getElementById('tmodo-auto-info');
+    const a = _tAutoCfg();
+    if(inf) {
+      if(!a) inf.style.display = 'none';
+      else {
+        const now = new Date(), man = a.man && a.man.hasta > now.getTime();
+        const prox = _tAutoProxEfectivo(now);
+        inf.innerHTML = '⏰ Automático' + (man ? ' (cambiada a mano)' : '') + (prox ? ' · ' + (modo === 'abierta' ? 'cierra ' : 'abre ') + _tAutoCuando(prox, now) : '');
+        inf.style.display = 'block';
+      }
+    }
+  } catch(e) {}
   ['abierta','cerrada'].forEach(m => {
     const btn = document.getElementById('tmodo-'+m);
     if(btn) btn.style.opacity = m === modo ? '1' : '0.45';
@@ -16166,7 +16327,31 @@ function tiendaModoMensaje() {
     banner.id = 'tienda-modo-banner';
     cat.insertBefore(banner, cat.firstChild);
   }
-  banner.innerHTML = '<div style="background:#fee2e2;border:1px solid #dc2626;color:#991b1b;padding:14px 16px;text-align:center;font-size:14px;font-weight:600;line-height:1.5">' + (window._tiendaPausada() ? '⏸️ <strong>Esta tienda está en pausa</strong><br>Podés ver los precios, pero por ahora no se pueden hacer pedidos. Consultá con tu proveedor.' : '🔴 <strong>Tienda cerrada</strong><br>Tené en cuenta que los precios pueden no estar actualizados, volvé pronto 😊') + '</div>';
+  banner.innerHTML = '<div style="background:#fee2e2;border:1px solid #dc2626;color:#991b1b;padding:14px 16px;text-align:center;font-size:14px;font-weight:600;line-height:1.5">' + (window._tiendaPausada() ? '⏸️ <strong>Esta tienda está en pausa</strong><br>Podés ver los precios, pero por ahora no se pueden hacer pedidos. Consultá con tu proveedor.' : '🔴 <strong>Tienda cerrada</strong><br>' + _tAutoTextoApertura() + 'Tené en cuenta que los precios pueden no estar actualizados, volvé pronto 😊') + '</div>';
+}
+// 4.22.47: "Abrimos manana a las 8:00" cuando esta cerrada por el horario automatico
+function _tAutoTextoApertura() {
+  try {
+    const a = _tAutoCfg(); if(!a) return '';
+    const now = new Date();
+    const dt = _tAutoModo(now) === 'cerrada' ? _tAutoProxEfectivo(now) : null;
+    return dt ? '<b>Abrimos ' + _tAutoCuando(dt, now) + '</b>.<br>' : '';
+  } catch(e) { return ''; }
+}
+// 4.22.47: si la tienda queda abierta en el celular del cliente, se actualiza sola al abrir o cerrar
+let _tAutoUltModo = null;
+setInterval(function(){
+  try {
+    if(!_ES_TIENDA_URL || _REL_ID || !_tAutoCfg()) return;
+    const m = getTiendaModo();
+    if(_tAutoUltModo !== null && m !== _tAutoUltModo) {
+      if(m === 'abierta') { const b = document.getElementById('tienda-modo-banner'); if(b) b.remove(); }
+      else tiendaModoMensaje();
+    }
+    _tAutoUltModo = m;
+  } catch(e) {}
+}, 30000);
+function _tAutoNoop() {
 }
 
 // ===== SISTEMA DE FIDELIZACION (niveles por compra en tienda) =====
