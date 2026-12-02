@@ -995,6 +995,8 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);displ
 .fl{display:block;font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;font-weight:500;margin-bottom:5px}
 input[type=text],input[type=number],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:var(--rs);padding:12px 14px;font-size:15px;font-family:'Inter',sans-serif;outline:none;transition:border-color .15s;-webkit-appearance:none}
 /* 4.22.42: flechita en los desplegables (antes -webkit-appearance:none la sacaba y parecían casilleros de texto) */
+[data-ncbox] input[type=number]::-webkit-inner-spin-button,[data-ncbox] input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+[data-ncbox] input[type=number]{-moz-appearance:textfield;padding:0 4px}
 input[type=checkbox].sw-pill{-webkit-appearance:none;appearance:none;width:48px !important;height:28px !important;min-width:48px;flex:none;border-radius:14px;background:#cbd5e1;position:relative;cursor:pointer;margin:0;transition:background .2s;outline:none;vertical-align:middle}
 input[type=checkbox].sw-pill::before{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
 input[type=checkbox].sw-pill:checked{background:var(--accent)}
@@ -4466,6 +4468,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.50', f:'02/12/2026', t:[
+    'Compras: al cargar mercadería cada producto muestra Cant., c/u y Total. Si la factura del proveedor trae el total, lo escribís y la app calcula sola el precio por unidad.'
+  ]},
   {v:'4.22.49', f:'02/12/2026', t:[
     'Faltantes: en Inicio aparece un aviso con las facturas que tienen faltantes sin resolver. Tocándolo ves la lista y desde cada una los pasás a otra factura o los descartás.',
     'Faltantes: si quedan sin resolver, se descartan solos a los 7 días (el día anterior te avisa en Inicio) y dejan de sumar en la lista de compras. Se apaga o se cambian los días en Configuración → Facturas → Faltantes.',
@@ -8444,9 +8449,13 @@ function ncRenderList(q) {
           +'<div style="font-weight:600;font-size:13px;color:var(--text2)">'+v+'</div>'
           +'<div style="font-size:12px;color:var(--text3);margin-top:2px">Stock: '+stockV+(hasQ?' → '+(stockV+(item.qty||0)):'')+(hasQ?' · <span style="color:var(--accent2);font-weight:700">$'+(item.qty*(item.cost||p.cost||0)).toFixed(0)+'</span>':'')+'</div>'
           +'</div>'
-          +'<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:flex-end">'
-          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQ?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChangeVar(this)" onchange="ncQtyChangeVar(this)" style="width:64px;height:40px;text-align:center;font-size:16px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQ?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQ?'#fff':'var(--surface)')+';color:'+(hasQ?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
-          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" onchange="ncCostChangeVar(this)" style="width:80px;height:34px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+          +'<div data-ncbox="1" style="display:grid;grid-template-columns:auto auto;gap:4px 6px;flex-shrink:0;align-items:center">'
+          +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
+          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQ?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChangeVar(this);_ncFilaSync(this)" onchange="ncQtyChangeVar(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:16px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQ?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQ?'#fff':'var(--surface)')+';color:'+(hasQ?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
+          +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
+          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="ncCostChangeVar(this);_ncFilaSync(this)" style="width:96px;height:34px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+          +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
+          +_ncTotInput(p.id, v, item, p)
           +'</div>'
           +'</div>';
       }).join('');
@@ -8458,11 +8467,14 @@ function ncRenderList(q) {
       +'<div style="flex:1;min-width:0">'
       +'<div style="font-weight:600;font-size:14px">'+p.name+'</div>'
       +'<div style="font-size:13px;color:var(--text3);margin-top:2px">Costo actual: $'+(p.cost||0)+(p.stock!==undefined?' &nbsp;·&nbsp; <span id="cstock-disp-'+p.id+'" style="color:'+(p.stock<0?'var(--accent3)':p.stock===0?'var(--text3)':'var(--green)')+'">Stock: '+p.stock+'</span>':'')+'</div>'
-      +(hasQty?'<div id="nc-tot-'+p.id+'" style="font-size:13px;font-weight:700;color:var(--accent2);margin-top:2px">$'+(item.qty*(item.cost||p.cost||0)).toFixed(0)+'</div>':'<div id="nc-tot-'+p.id+'" style="display:none"></div>')
       +'</div>'
-      +'<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:flex-end">'
-      +'<input data-ncpid="'+p.id+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQty?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChange(this)" onchange="ncQtyChange(this)" style="width:72px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQty?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQty?'#fff':'var(--surface)')+';color:'+(hasQty?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
-      +'<input data-ncpid="'+p.id+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" onchange="ncCostChange(this)" style="width:80px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3);caret-color:var(--text3)">'
+      +'<div data-ncbox="1" style="display:grid;grid-template-columns:auto auto;gap:4px 6px;flex-shrink:0;align-items:center">'
+      +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
+      +'<input data-ncpid="'+p.id+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQty?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChange(this);_ncFilaSync(this)" onchange="ncQtyChange(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQty?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQty?'#fff':'var(--surface)')+';color:'+(hasQty?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
+      +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
+      +'<input data-ncpid="'+p.id+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="ncCostChange(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3);caret-color:var(--text3)">'
+      +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
+      +_ncTotInput(p.id, '', item, p)
       +'</div>'
       +'</div>';
   }).join('')
@@ -8506,7 +8518,7 @@ function ncQtyChange(input) {
   }
   ncItems[pid].qty = qty;
   ncUpdateFooter();
-  const totEl = document.getElementById('nc-tot-'+pid);
+  const totEl = null;
   if(totEl) {
     const cost = ncItems[pid].cost || (S.products.find(x=>x.id===pid)||{}).cost || 0;
     if(qty>0) { totEl.style.display=''; totEl.textContent='$'+(qty*cost).toFixed(0); }
@@ -8537,6 +8549,36 @@ function ncCostChange(input) {
   ncUpdateFooter();
 }
 
+// 4.22.50: total por renglon. Se ve cant. x c/u; si se escribe el total, se calcula el c/u.
+function _ncTotInput(pid, variante, item, p) {
+  const q = Number(item && item.qty) || 0, c = Number(item && item.cost) || Number(p && p.cost) || 0;
+  const v = q > 0 && c > 0 ? Math.round(q * c) : '';
+  return '<input data-ncpid="'+pid+'"'+(variante?' data-ncvar="'+variante+'"':'')+' data-field="tot" type="number" inputmode="decimal" placeholder="$Total" value="'+v+'" min="0" onfocus="this.select()" onchange="ncTotChange(this)" style="width:96px;height:36px;text-align:center;font-size:15px;font-weight:700;border:1px solid var(--border);border-radius:8px;background:#fff;font-family:Inter,sans-serif;outline:none;color:var(--text)">';
+}
+function _ncFilaInputs(el) {
+  const box = el && el.closest('[data-ncbox]');
+  if(!box) return null;
+  return { qty: box.querySelector('[data-field="qty"]'), cost: box.querySelector('[data-field="cost"]'), tot: box.querySelector('[data-field="tot"]') };
+}
+function _ncFilaSync(el) {
+  const f = _ncFilaInputs(el); if(!f || !f.tot || document.activeElement === f.tot) return;
+  const q = parseFloat(f.qty && f.qty.value) || 0;
+  let c = parseFloat(f.cost && f.cost.value) || 0;
+  if(!c) { const p = S.products.find(x => x.id === el.dataset.ncpid); c = (p && p.cost) || 0; }
+  f.tot.value = (q > 0 && c > 0) ? Math.round(q * c) : '';
+}
+function ncTotChange(input) {
+  const f = _ncFilaInputs(input); if(!f || !f.cost) return;
+  const tot = parseFloat(input.value) || 0;
+  const q = parseFloat(f.qty && f.qty.value) || 0;
+  if(tot <= 0) { _ncFilaSync(f.qty || input); return; }
+  if(q <= 0) { toast('Primero poné la cantidad'); input.value = ''; try{ f.qty && f.qty.focus(); }catch(e){} return; }
+  const cu = Math.round(tot / q * 100) / 100;
+  f.cost.value = cu;
+  if(input.dataset.ncvar) ncCostChangeVar(f.cost); else ncCostChange(f.cost);
+  const exacto = Math.abs(cu * q - tot) < 0.5;
+  if(!exacto) toast('c/u $' + cu + ' (con redondeo da $' + Math.round(cu * q) + ')');
+}
 function ncUpdateFooter() {
   let total = 0, count = 0;
   Object.values(ncItems).forEach(item => { if(item.qty>0){ total += item.qty*(item.cost||0); count += item.qty; } });
@@ -8632,9 +8674,15 @@ function ncVolverAEditar(fromOpen) {
         +'<div style="font-weight:600;font-size:14px">'+nombre+'</div>'
         +'<div style="font-size:13px;color:var(--text3);margin-top:2px">Stock: '+stockRef+'</div>'
         +'</div>'
-        +'<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;align-items:flex-end">'
-        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="qty" type="number" inputmode="decimal" step="0.1" value="'+item.qty+'" min="0" onfocus="this.select()" oninput="'+changeFn+'(this)" onchange="'+changeFn+'(this)" style="width:72px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid var(--accent2);border-radius:10px;background:#fff;color:var(--accent2);font-family:Inter,sans-serif;outline:none">'
-        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" onchange="'+costFn+'(this)" style="width:80px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+        +'<div style="display:flex;flex-direction:column;gap:2px;flex-shrink:0;align-items:flex-end">'
+        +'<div data-ncbox="1" style="display:grid;grid-template-columns:auto auto;gap:4px 6px;align-items:center">'
+        +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
+        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="qty" type="number" inputmode="decimal" step="0.1" value="'+item.qty+'" min="0" onfocus="this.select()" oninput="'+changeFn+'(this);_ncFilaSync(this)" onchange="'+changeFn+'(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid var(--accent2);border-radius:10px;background:#fff;color:var(--accent2);font-family:Inter,sans-serif;outline:none">'
+        +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
+        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="'+costFn+'(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+        +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
+        +_ncTotInput(pid, variante, item, p)
+        +'</div>'
         +'<button onclick="ncRemItem(\''+key+'\')" style="background:none;border:none;color:var(--accent3);font-size:18px;cursor:pointer;padding:4px">✕</button>'
         +'</div></div>';
     }).join('')
