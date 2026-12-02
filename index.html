@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -995,6 +995,11 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);displ
 .fl{display:block;font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;font-weight:500;margin-bottom:5px}
 input[type=text],input[type=number],input[type=email],input[type=tel],input[type=date],select,textarea{width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:var(--rs);padding:12px 14px;font-size:15px;font-family:'Inter',sans-serif;outline:none;transition:border-color .15s;-webkit-appearance:none}
 /* 4.22.42: flechita en los desplegables (antes -webkit-appearance:none la sacaba y parecían casilleros de texto) */
+input[type=checkbox].sw-pill{-webkit-appearance:none;appearance:none;width:48px !important;height:28px !important;min-width:48px;flex:none;border-radius:14px;background:#cbd5e1;position:relative;cursor:pointer;margin:0;transition:background .2s;outline:none;vertical-align:middle}
+input[type=checkbox].sw-pill::before{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+input[type=checkbox].sw-pill:checked{background:var(--accent)}
+input[type=checkbox].sw-pill:checked::before{transform:translateX(20px)}
+input[type=checkbox].sw-pill:focus-visible{box-shadow:0 0 0 3px rgba(13,148,136,.35)}
 select{background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1.5l5 5 5-5' fill='none' stroke='%238a8a8a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>") !important;background-repeat:no-repeat !important;background-position:right 10px center !important;background-size:12px 8px !important;padding-right:30px !important;text-overflow:ellipsis}
 input:focus,select:focus,textarea:focus{border-color:var(--accent)}
 textarea{resize:none;min-height:72px}
@@ -1362,6 +1367,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div style="font-size:13px;color:var(--text3)">registrar pago</div>
       </div>
     </div>
+    <div id="falt-aviso-ini" style="display:none"></div>
     <div class="pc-kpis" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
       <div class="card" style="padding:14px;text-align:center">
         <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Facturado hoy</div>
@@ -1943,12 +1949,12 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <div style="padding:14px 16px">
         <div style="display:flex;align-items:center;gap:12px;padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)">
           <label for="cfg-stock-todos" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">🔢 Mostrar el stock de todos los productos<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Tus clientes ven "Stock: N" (con menos de 10, "¡Últimas N!"). En cada producto podés ocultarlo. No aplica a productos con variantes.</span></label>
-          <input type="checkbox" id="cfg-stock-todos" onchange="saveCfgStockTienda(this.checked)" style="width:26px;height:26px;flex:none">
+          <input type="checkbox" class="sw-pill" role="switch" id="cfg-stock-todos" onchange="saveCfgStockTienda(this.checked)">
         </div>
         <div style="padding-bottom:14px;margin-bottom:14px;border-bottom:1px solid var(--border)">
           <div style="display:flex;align-items:center;gap:12px">
             <label for="cfg-tauto-on" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">⏰ Abrir y cerrar automáticamente<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">La tienda abre y cierra sola los días y horarios que elijas, aunque tu celular esté apagado.</span></label>
-            <input type="checkbox" id="cfg-tauto-on" onchange="saveCfgTiendaAuto()" style="width:26px;height:26px;flex:none">
+            <input type="checkbox" class="sw-pill" role="switch" id="cfg-tauto-on" onchange="saveCfgTiendaAuto()">
           </div>
           <div id="cfg-tauto-box" style="display:none;margin-top:12px">
             <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px">
@@ -2005,18 +2011,18 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     <div class="card" style="margin-bottom:12px">
       <div class="card-header"><span class="card-title">🧮 Facturación</span></div>
       <div style="padding:14px 16px">
-        <label style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;margin-bottom:8px;cursor:pointer">
-          <input type="checkbox" id="cfg-ret-activo" onchange="cfgFactCambio();cfgRetAuto()" style="width:20px;height:20px;accent-color:var(--accent)"> Descuento por retiro en el local
+        <label style="display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;margin-bottom:10px;cursor:pointer">
+          <span style="flex:1">Descuento por retiro en el local</span><input type="checkbox" class="sw-pill" role="switch" id="cfg-ret-activo" onchange="cfgFactCambio();cfgRetAuto()">
         </label>
-        <div id="cfg-ret-box" style="display:none;margin:0 0 14px 30px">
+        <div id="cfg-ret-box" style="display:none;margin:0 0 14px 0">
           <label style="font-size:13px;color:var(--text3);display:block;margin-bottom:4px">Porcentaje (%)</label>
           <input type="number" id="cfg-ret-pct" onchange="cfgRetAuto()" inputmode="decimal" min="0" max="50" step="0.5" placeholder="5" style="width:110px;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;color:var(--text)">
         </div>
-        <label style="display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;margin:6px 0 4px;cursor:pointer">
-          <input type="checkbox" id="cfg-esp-activa" onchange="cfgFactCambio()" style="width:20px;height:20px;accent-color:var(--accent)"> Categoría especial
+        <label style="display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;margin:6px 0 4px;cursor:pointer">
+          <span style="flex:1">Categoría especial</span><input type="checkbox" class="sw-pill" role="switch" id="cfg-esp-activa" onchange="cfgFactCambio()">
         </label>
-        <div style="font-size:12.5px;color:var(--text3);margin:0 0 10px 30px;line-height:1.45"><b>Opcional.</b> Sirve si tenés una categoría de productos que querés facturar por separado (por ejemplo cigarrillos). Esos productos van en su propia pestaña dentro de Facturas, no suman en el total del día ni en el aviso de deuda, y no llevan descuento por retiro. <b>Si no lo necesitás, dejalo apagado.</b></div>
-        <div id="cfg-esp-box" style="display:none;margin-left:30px">
+        <div style="font-size:12.5px;color:var(--text3);margin:0 0 10px 0;line-height:1.45"><b>Opcional.</b> Sirve si tenés una categoría de productos que querés facturar por separado (por ejemplo cigarrillos). Esos productos van en su propia pestaña dentro de Facturas, no suman en el total del día ni en el aviso de deuda, y no llevan descuento por retiro. <b>Si no lo necesitás, dejalo apagado.</b></div>
+        <div id="cfg-esp-box" style="display:none">
           <label style="font-size:13px;color:var(--text3);display:block;margin-bottom:4px">Nombre (se ve en la pestaña y en la factura)</label>
           <input type="text" id="cfg-esp-nombre" maxlength="20" placeholder="Ej: Cigarrillos" style="width:100%;box-sizing:border-box;padding:9px 12px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;color:var(--text);margin-bottom:10px">
           <label style="font-size:13px;color:var(--text3);display:block;margin-bottom:4px">Categoría de productos</label>
@@ -2031,6 +2037,20 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
           </div>
         </div>
         <button onclick="saveCfgFacturacion()" class="btn btn-primary btn-full" style="margin-top:6px">💾 Guardar</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-header"><span class="card-title">⏳ Faltantes</span></div>
+      <div style="padding:14px 16px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <label for="cfg-falt-on" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Descartar solos los faltantes viejos<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Si un faltante queda sin pasar a otra factura ni descartar, después de los días que elijas se descarta solo y deja de sumar en la lista de compras. El día anterior te avisa en Inicio.</span></label>
+          <input type="checkbox" class="sw-pill" role="switch" id="cfg-falt-on" onchange="saveCfgFaltAuto()">
+        </div>
+        <div id="cfg-falt-box" style="display:none;margin-top:12px;align-items:center;gap:10px;font-size:14px;font-weight:600">
+          <label for="cfg-falt-dias">Después de</label>
+          <input type="number" id="cfg-falt-dias" inputmode="numeric" min="1" max="60" step="1" value="7" onfocus="this.select()" onchange="saveCfgFaltAuto()" style="width:76px;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text);text-align:center">
+          <span>días</span>
+        </div>
       </div>
     </div>
     <div class="card" style="margin-bottom:12px">
@@ -4446,6 +4466,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.49', f:'02/12/2026', t:[
+    'Faltantes: en Inicio aparece un aviso con las facturas que tienen faltantes sin resolver. Tocándolo ves la lista y desde cada una los pasás a otra factura o los descartás.',
+    'Faltantes: si quedan sin resolver, se descartan solos a los 7 días (el día anterior te avisa en Inicio) y dejan de sumar en la lista de compras. Se apaga o se cambian los días en Configuración → Facturas → Faltantes.',
+    'Configuración: las opciones que se prenden y apagan ahora son interruptores en vez de casilleros.'
+  ]},
   {v:'4.22.48', f:'30/11/2026', t:[
     'Tienda: el horario automático ahora tiene dos formas. "Los días que tildo, con el mismo horario" (como antes) o "De corrido, de un día a otro": por ejemplo abre el domingo a las 20:00 y cierra el sábado a las 12:00, sin cortes en el medio.'
   ]},
@@ -4895,6 +4920,7 @@ function showPage(p) {
     try{ cfgStockTiendaCargar(); }catch(e){}
     try{ cfgTiendaAutoCargar(); }catch(e){}
     try{ cfgFactCargar(); }catch(e){}
+    try{ cfgFaltAutoCargar(); }catch(e){}
     try{
       const inp = document.getElementById('cfg-horario-corte');
       if(inp && S.config && S.config.horarioCorte) inp.value = S.config.horarioCorte;
@@ -9936,7 +9962,7 @@ function abrirPendientes(invId, desdePreparado) {
       +'<button onclick="crearFacturaPendientes(\''+invId+'\', (document.getElementById(\'falt-fecha\')||{}).value)" style="'+_F_BTN+';background:var(--accent);color:#fff">Armar para esa fecha</button></div>'
     +'<button id="falt-otra-btn" onclick="document.getElementById(\'falt-otra\').style.display=\'\';this.style.display=\'none\'" style="'+_F_BTN+';background:var(--surface2);color:var(--accent)">Elegir otra fecha</button>'
     +'<button onclick="descartarPendientes(\''+invId+'\')" style="'+_F_BTN+';background:#fef2f2;color:#b91c1c;border:1.5px solid #fca5a5">🗑️ Descartar</button>'
-    +'<button onclick="_fCerrarOv()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Cerrar</button>'
+    +'<button onclick="_fCerrarOv();_faltVolverLista()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Cerrar</button>'
     +'</div>', true);
 }
 // 4.22.43: Descartar los faltantes. El stock y el total ya se corrigieron al tocar "Falta";
@@ -9957,6 +9983,7 @@ function descartarPendientes(invId) {
   _fRefrescar(inv.id);
   try{ updDash(); }catch(e){}
   toast('Faltantes descartados');
+  _faltVolverLista();
 }
 function crearFacturaPendientes(invId, fecha) {
   if(_fBloq()) return;
@@ -10006,6 +10033,120 @@ function crearFacturaPendientes(invId, fecha) {
   try{ updDash(); }catch(e){}
   try{ renderProds(); }catch(e){}
   toast('✓ Factura para el '+_fFechaLarga(fecha)+' creada ($'+nueva.total.toFixed(0)+')');
+  _faltVolverLista();
+}
+// ===== 4.22.49: faltantes sin resolver (aviso en Inicio + descarte automatico) =====
+// S.config.faltAuto = { on, dias, ts }. Sin configurar: activado a los 7 dias.
+function _faltAutoCfg() {
+  const c = (S.config && S.config.faltAuto) || {};
+  const d = Math.round(Number(c.dias));
+  return { on: c.on !== false, dias: (d >= 1 && d <= 60) ? d : 7 };
+}
+// Dia (AAAA-MM-DD local) en que se marco el faltante; si no hay marca, la fecha de la factura
+function _faltDiaMarca(f, inv) {
+  const t = Number(f && f.fts) || 0;
+  if(t > 0) { const d = new Date(t); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+  return String((inv && inv.date) || localDateStr()).slice(0, 10);
+}
+function _faltDias(desde, hasta) {
+  const a = String(desde).split('-').map(Number), b = String(hasta).split('-').map(Number);
+  return Math.round((new Date(b[0], b[1]-1, b[2]) - new Date(a[0], a[1]-1, a[2])) / 86400000);
+}
+function _faltFacturas() {
+  return (S.invoices||[]).filter(function(i){ return i && i.status !== 'cancelada' && _fFalts(i).length; });
+}
+// Descarta solo los faltantes con X dias o mas. Solo con los datos ya sincronizados
+// (si no, un celular atrasado podria descartar algo que el otro ya paso a otra factura).
+function _faltAutoRevisar() {
+  if(window._esTienda || !window._datosFirebaseOk) return;
+  if(window.ejHay && ejHay()) return;
+  if(window.subBloqueado && window.subBloqueado()) return;
+  const cfg = _faltAutoCfg(); if(!cfg.on) return;
+  const ahora = Date.now();
+  if(window._faltAutoUlt && ahora - window._faltAutoUlt < 60000) return;
+  window._faltAutoUlt = ahora;
+  const hoy = localDateStr();
+  let nFac = 0; const ids = [];
+  _faltFacturas().forEach(function(inv){
+    const falts = _fFalts(inv);
+    const viejos = falts.filter(function(f){ return _faltDias(_faltDiaMarca(f, inv), hoy) >= cfg.dias; });
+    if(!viejos.length) return;
+    inv.faltantesDescartados = (Array.isArray(inv.faltantesDescartados) ? inv.faltantesDescartados : [])
+      .concat(viejos.map(function(f){ const x = JSON.parse(JSON.stringify(f)); x.descartado = hoy; x.auto = true; return x; }));
+    inv.faltantes = falts.filter(function(f){ return viejos.indexOf(f) < 0; });
+    try{ _markDirty('invoices', inv.id); }catch(e){}
+    nFac++; ids.push(inv.id);
+  });
+  if(!nFac) return;
+  try{ save(['invoices'], true); }catch(e){}
+  ids.forEach(function(id){ try{ _fRefrescar(id); }catch(e){} });
+  toast('🗑️ Se descartaron solos los faltantes de '+nFac+' factura'+(nFac>1?'s':'')+' (más de '+cfg.dias+' días)');
+}
+function _faltAvisoInicio() {
+  const el = document.getElementById('falt-aviso-ini'); if(!el) return;
+  const L = _faltFacturas();
+  if(!L.length || (window.ejHay && ejHay())) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const cfg = _faltAutoCfg(), hoy = localDateStr();
+  let manana = 0, hoyN = 0;
+  if(cfg.on) L.forEach(function(inv){
+    const ed = Math.max.apply(null, _fFalts(inv).map(function(f){ return _faltDias(_faltDiaMarca(f, inv), hoy); }));
+    if(ed >= cfg.dias) hoyN++; else if(ed === cfg.dias - 1) manana++;
+  });
+  el.style.display = '';
+  el.innerHTML = '<div onclick="faltListaAbrir()" role="button" style="margin-bottom:14px;background:#fff7ed;border:1.5px solid #ea580c;border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer">'
+    + '<span style="font-size:28px;line-height:1">⏳</span>'
+    + '<div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800;color:#9a3412">'+L.length+' factura'+(L.length>1?'s':'')+' con faltantes sin resolver</div>'
+    + '<div style="font-size:12.5px;color:#9a3412;margin-top:2px">'+(hoyN ? hoyN+' se descarta'+(hoyN>1?'n':'')+' solo'+(hoyN>1?'s':'')+' hoy' : manana ? manana+' se descarta'+(manana>1?'n':'')+' solo'+(manana>1?'s':'')+' mañana' : (cfg.on ? 'Se descartan solos a los '+cfg.dias+' días' : 'Pasalos a otra factura o descartalos'))+'</div></div>'
+    + '<span style="font-size:13px;font-weight:800;color:#9a3412;text-decoration:underline;white-space:nowrap">Ver ›</span></div>';
+}
+function faltListaAbrir() {
+  const L = _faltFacturas().slice().sort(function(a,b){ return String(a.date).localeCompare(String(b.date)); });
+  if(!L.length) { _fCerrarOv(); toast('No hay faltantes sin resolver'); return; }
+  const cfg = _faltAutoCfg(), hoy = localDateStr();
+  const filas = L.map(function(inv){
+    const falts = _fFalts(inv);
+    const edad = Math.max.apply(null, falts.map(function(f){ return _faltDias(_faltDiaMarca(f, inv), hoy); }));
+    const resta = cfg.dias - edad;
+    const etiqueta = !cfg.on ? 'hace '+edad+' día'+(edad===1?'':'s') : (resta <= 0 ? '<b style="color:#b91c1c">se descarta hoy</b>' : resta === 1 ? '<b style="color:#b91c1c">se descarta mañana</b>' : 'se descarta en '+resta+' días');
+    const det = falts.map(function(f){ return _fNum(f.qty)+' '+escH(f.desc||f.name||'Producto'); }).join(' · ');
+    return '<div style="padding:10px 0;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center">'
+      + '<div style="flex:1;min-width:0"><div style="font-size:14.5px;font-weight:800;color:var(--text)">'+escH(inv.clientName||'')+' <span style="font-weight:600;color:var(--text3);font-size:12.5px">· '+_fFechaCorta(inv.date)+'</span></div>'
+      + '<div style="font-size:13px;color:var(--text2);margin-top:2px">'+det+'</div>'
+      + '<div style="font-size:12px;color:var(--text3);margin-top:2px">'+etiqueta+'</div></div>'
+      + '<button onclick="window._faltVolver=1;abrirPendientes(\''+inv.id+'\', false)" style="flex:none;padding:9px 12px;border-radius:10px;border:none;background:var(--accent);color:#fff;font-size:13.5px;font-weight:800;cursor:pointer;font-family:inherit">Resolver</button></div>';
+  }).join('');
+  _fOv('<div style="background:#fff;width:100%;max-width:440px;border-radius:16px;padding:18px 16px;max-height:88vh;overflow:auto">'
+    + '<div style="font-size:18px;font-weight:900;color:var(--text);margin-bottom:2px">⏳ Faltantes sin resolver</div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-bottom:6px">Mientras estén acá suman en la lista de compras. Tocá Resolver para pasarlos a otra factura o descartarlos.</div>'
+    + filas
+    + '<button onclick="_fCerrarOv()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Cerrar</button>'
+    + '</div>', true);
+}
+function _faltVolverLista() {
+  if(!window._faltVolver) return;
+  window._faltVolver = 0;
+  setTimeout(function(){ if(!_fOvAbierto() && _faltFacturas().length) faltListaAbrir(); }, 350);
+}
+function cfgFaltAutoCargar() {
+  const c = _faltAutoCfg();
+  const on = document.getElementById('cfg-falt-on'), d = document.getElementById('cfg-falt-dias'), box = document.getElementById('cfg-falt-box');
+  if(on) on.checked = c.on;
+  if(d) d.value = c.dias;
+  if(box) box.style.display = c.on ? 'flex' : 'none';
+}
+function saveCfgFaltAuto() {
+  const on = !!(document.getElementById('cfg-falt-on')||{}).checked;
+  let d = Math.round(Number((document.getElementById('cfg-falt-dias')||{}).value));
+  if(!(d >= 1 && d <= 60)) { d = _faltAutoCfg().dias; toast('Elegí entre 1 y 60 días'); }
+  S.config = S.config || {};
+  S.config.faltAuto = { on: on, dias: d, ts: Date.now() };
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+  cfgFaltAutoCargar();
+  window._faltAutoUlt = 0;
+  try{ updDash(); }catch(e){}
+  toast(on ? '⏳ Los faltantes se descartan solos a los '+d+' días' : 'Descarte automático de faltantes apagado');
 }
 // ===== FIN FALTANTES =====
 // ── 4.22.35: barra de días de Facturas ──
@@ -11215,6 +11356,8 @@ function updDash() {
   const valorInv = calcValorInventario();
   if(invEl) invEl.textContent = '$'+Math.round(valorInv).toLocaleString('es-AR');
   try { _pcInicioRender(); } catch(e) {}
+  try { _faltAutoRevisar(); } catch(e) {}
+  try { _faltAvisoInicio(); } catch(e) {}
   if(window._datosFirebaseOk && !(window.ejHay && ejHay())) registrarValorInventarioSemanal(valorInv);
   // Resumen día en facturas
   const dm = document.getElementById('dash-metricas');
