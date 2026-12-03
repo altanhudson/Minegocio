@@ -1687,8 +1687,8 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
       <div id="prod-cat-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;padding:2px 0">
-        <div class="chip" id="chip-noprice" onclick="setPF('notienda',this)">🚫 Fuera de tienda</div>
-        <div class="chip" id="chip-sinstock" onclick="setPF('sinstock',this)">📦 Sin stock</div>
+        <div class="chip" id="chip-noprice" onclick="setPF('notienda',this)">⚫ Ocultos</div>
+        <div class="chip" id="chip-sinstock" onclick="setPF('sinstock',this)">🟠 No disponibles</div>
         <div class="chip" id="chip-flyer" onclick="setPF('flyer',this)">📢 Flyer</div>
         <div class="chip" id="chip-tienda" onclick="setPF('tienda',this)">👁️ Tienda</div>
         <div class="chip" id="chip-oferta" onclick="setPF('oferta',this)">🔥 Oferta</div>
@@ -2251,7 +2251,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 <div class="modal-overlay" id="mprod">
   <div class="modal">
     <div class="modal-handle"></div>
-    <div class="modal-header"><span class="modal-title" id="mprod-title">Nuevo Producto</span><button class="close-btn" onclick="closeM('mprod')">x</button></div>
+    <div class="modal-header"><span class="modal-title" id="mprod-title">Nuevo Producto</span><button id="mprod-del" onclick="prodBorrarDesdeFicha()" style="display:none;margin-left:auto;margin-right:10px;padding:7px 12px;border-radius:10px;border:1px solid #fca5a5;background:#fee2e2;color:#b91c1c;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">🗑️ Borrar</button><button class="close-btn" onclick="closeM('mprod')">x</button></div>
     <div class="modal-body">
       <div class="form-group">
         <label class="fl">Foto del producto <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label>
@@ -4468,6 +4468,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.51', f:'02/12/2026', t:[
+    'Productos: un solo botón muestra cómo está cada producto en la tienda: 🟢 En venta, 🟠 No disponible (se ve pero no se puede pedir) u ⚫ Oculto. Es igual en todas las vistas; tocándolo lo cambiás.',
+    'Productos: menos botones por producto. Para editar tocá la foto o el nombre; Borrar quedó arriba de la ficha, al lado del título.',
+    'Productos: los filtros ahora dicen ⚫ Ocultos y 🟠 No disponibles.'
+  ]},
   {v:'4.22.50', f:'02/12/2026', t:[
     'Compras: al cargar mercadería cada producto muestra Cant., c/u y Total. Si la factura del proveedor trae el total, lo escribís y la app calcula sola el precio por unidad.'
   ]},
@@ -6512,6 +6517,7 @@ function editarMinGrupoProd() {
 }
 function openProd(id) {
   S.editId = id||null;
+  { const _bd = document.getElementById('mprod-del'); if(_bd) _bd.style.display = id ? '' : 'none'; }
   const flds = ['p-name','p-cat','p-price','p-wprice','p-wqty','p-bulto','p-cost','p-stock','p-minst','p-desc'];
   if(id) {
     const p = S.products.find(x=>x.id===id);
@@ -6884,7 +6890,7 @@ function renderProds(q) {
   }
   if(q) list = list.filter(p => p.name.toLowerCase().includes(q)||(p.category||'').toLowerCase().includes(q)||(p.marca||'').toLowerCase().includes(q));
   if(pf==='notienda') list = list.filter(p=>p.visible===false);
-  else if(pf==='sinstock') list = list.filter(p=>!!p.sinStockManual);
+  else if(pf==='sinstock') list = list.filter(p=>!!p.sinStockManual && p.visible!==false);
   else if(pf==='flyer') list = list.filter(p=>!!p.enFlyer);
   else if(pf==='tienda') list = list.filter(p=>p.visible!==false);
   else if(pf==='oferta') list = list.filter(p=>!!p.oferta);
@@ -6994,34 +7000,27 @@ function renderProds(q) {
       const stColor = p.stock===0?'var(--accent3)':low?'var(--orange,#fb923c)':'var(--green)';
       const stTxt = (p.stock===0?'Sin stock':(p.stock+' uds')) + (_tnMuestraStock(p)?' 🔢':'');
       return '<div class="list-item" style="padding:8px 10px;gap:8px;align-items:flex-start'+_frSel(pid)+'" id="pc-'+pid+'">'
-        + '<div style="flex-shrink:0;width:70px;height:70px;border-radius:10px;overflow:hidden;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:32px">'
+        + '<div data-action="openProd" data-id="'+pid+'" style="flex-shrink:0;width:70px;height:70px;border-radius:10px;overflow:hidden;background:var(--surface2);display:flex;align-items:center;justify-content:center;font-size:32px;cursor:pointer">'
         + (p.image?'<img src="'+p.image+'" loading="lazy" decoding="async" style="width:70px;height:70px;object-fit:cover">':'<span>'+(p.emoji||'📦')+'</span>')
         + '</div>'
         + '<div style="flex:1;min-width:0">'
-        + '<div style="font-weight:700;font-size:14px;margin-bottom:3px;line-height:1.2">'+p.name+'</div>'
+        + '<div data-action="openProd" data-id="'+pid+'" style="font-weight:700;font-size:14px;margin-bottom:3px;line-height:1.2;cursor:pointer">'+p.name+'</div>'
+        + '<div data-action="openProd" data-id="'+pid+'" style="cursor:pointer">'
         + '<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:4px">'
         + (p.price>0?'<span style="font-family:Inter,sans-serif;font-weight:700;color:var(--accent);font-size:14px">$'+p.price.toFixed(0)+'</span>':'<span style="font-size:12px;color:var(--accent3)">sin precio</span>')
         + '<span style="font-size:12px;color:'+stColor+'">'+stTxt+'</span>'
         + '</div>'
+        + '</div>'
         + '<div id="qe-'+pid+'" style="display:none">'
-        + '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center;margin-bottom:4px">'
-        + '<span style="font-size:11px;color:var(--text2)">Min</span><input type="number" id="qr-'+pid+'" value="'+(p.price||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:100%">'
-        + '<span style="font-size:11px;color:var(--accent2)">May</span><div style="display:flex;gap:4px"><input type="number" id="qw-'+pid+'" value="'+(p.wholesalePrice||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);flex:1"><input type="number" id="qq-'+pid+'" value="'+(p.wholesaleQty||'')+'" placeholder="uds" inputmode="numeric" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:50px"></div>'
-        + '<span style="font-size:11px;color:var(--text3)">Costo</span><input type="number" id="qc-'+pid+'" value="'+(p.cost||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:100%">'
-        + '</div>'
-        + '<div style="display:flex;gap:6px"><button class="btn btn-primary btn-sm" style="flex:1;font-size:12px" data-action="saveQE" data-id="'+pid+'">Guardar</button><button class="btn btn-ghost btn-sm" style="font-size:12px" data-action="togQE" data-id="'+pid+'">✕</button></div>'
+        + _qeCamposHtml(p)
         + '</div>'
         + '</div>'
-        + '<div style="display:flex;flex-direction:column;gap:3px;flex-shrink:0">'
-        + '<div style="display:flex;gap:3px">'
-        + '<button class="btn btn-sm" data-action="togVis" data-id="'+pid+'" style="padding:5px 8px;font-size:14px;border-radius:8px;background:'+(p.visible!==false?'#16a34a':'#efefef')+';color:'+(p.visible!==false?'#fff':'#ccc')+';border:none">👁️</button>'
-        + '<button class="btn btn-sm" data-action="togOferta" data-id="'+pid+'" style="padding:5px 8px;font-size:14px;border-radius:8px;background:'+(p.oferta?'#dc2626':'#efefef')+';color:'+(p.oferta?'#fff':'#ccc')+';border:none">🔥</button>'
-        + '<button class="btn btn-sm" data-action="togFlyer" data-id="'+pid+'" style="padding:5px 8px;font-size:14px;border-radius:8px;background:'+(p.enFlyer?'#3483fa':'#efefef')+';color:'+(p.enFlyer?'#fff':'#ccc')+';border:none">📢</button>'
-        + '</div>'
-        + '<div style="display:flex;gap:3px">'
-        + '<button class="btn btn-primary btn-sm" data-action="togQE" data-id="'+pid+'" style="font-size:11px;padding:5px 8px;flex:1">💲</button>'
-        + '<button class="btn btn-ghost btn-sm" data-action="openProd" data-id="'+pid+'" style="padding:5px 8px">✏️</button>'
-        + '<button class="btn btn-danger btn-sm" data-action="delProd" data-id="'+pid+'" style="padding:5px 8px">🗑️</button>'
+        + '<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;width:132px">'
+        + _tdaEstBtn(p, '')
+        + '<div style="display:flex;gap:4px">'
+        + _tdaIcoBtn('togOferta', pid, p.oferta, '#dc2626', '🔥')
+        + _tdaIcoBtn('togFlyer', pid, p.enFlyer, '#3483fa', '📢')
+        + '<button class="btn btn-primary btn-sm" data-action="togQE" data-id="'+pid+'" style="flex:1;height:36px;padding:0;font-size:15px;border-radius:8px">💲</button>'
         + '</div>'
         + '</div>'
         + '</div>';
@@ -7032,22 +7031,20 @@ function renderProds(q) {
       const stColor = p.stock===0?'var(--accent3)':low?'var(--orange,#fb923c)':'var(--green)';
       const stTxt = (p.stock===0?'Sin stock':(p.stock+' uds')) + (_tnMuestraStock(p)?' 🔢':'');
       return '<div class="list-item" style="padding:10px 14px;gap:10px'+_frSel(pid)+'" id="pc-'+pid+'">'
-        + '<div style="flex:1;min-width:0">'
+        + '<div data-action="openProd" data-id="'+pid+'" style="flex:1;min-width:0;cursor:pointer">'
         + '<div style="font-weight:600;font-size:15px;margin-bottom:2px">'+p.name+(p.soloFlyer?' <span style="background:#3483fa;color:#fff;font-size:10px;font-weight:700;padding:1px 6px;border-radius:10px;vertical-align:middle">FLYER</span>':'')+'</div>'
         + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">'
         + (p.price>0?'<span style="font-family:Inter,sans-serif;font-weight:700;color:var(--accent);font-size:15px">$'+p.price.toFixed(0)+'</span>':'<span style="font-size:13px;color:var(--accent3)">sin precio</span>')
         + '<span style="font-size:13px;color:'+stColor+'">'+stTxt+'</span>'
         + (p.cost>0?'<span style="font-size:13px;color:var(--text3)">Costo: $'+p.cost.toFixed(0)+'</span>':'')
         + '</div></div>'
-        + '<div style="display:flex;gap:4px;flex-shrink:0;align-items:center">'
-        + '<div style="display:flex;flex-direction:column;gap:3px;margin-right:2px">'
-        + '<button class="btn btn-sm" data-action="togVis" data-id="'+pid+'" style="padding:6px 10px;font-size:16px;border-radius:8px;background:'+(p.visible!==false?'#16a34a':'#efefef')+';color:'+(p.visible!==false?'#fff':'#ccc')+';border:none" title="Visible en tienda">👁️</button>'
-        + '<button class="btn btn-sm" data-action="togOferta" data-id="'+pid+'" style="padding:6px 10px;font-size:16px;border-radius:8px;background:'+(p.oferta?'#dc2626':'#efefef')+';color:'+(p.oferta?'#fff':'#ccc')+';border:none">🔥</button>'
-        + '<button class="btn btn-sm" data-action="togFlyer" data-id="'+pid+'" style="padding:6px 10px;font-size:16px;border-radius:8px;background:'+(p.enFlyer?'#3483fa':'#efefef')+';color:'+(p.enFlyer?'#fff':'#ccc')+';border:none">📢</button>'
+        + '<div style="display:flex;flex-direction:column;gap:4px;flex-shrink:0;width:132px">'
+        + _tdaEstBtn(p, '')
+        + '<div style="display:flex;gap:4px">'
+        + _tdaIcoBtn('togOferta', pid, p.oferta, '#dc2626', '🔥')
+        + _tdaIcoBtn('togFlyer', pid, p.enFlyer, '#3483fa', '📢')
+        + '<button class="btn btn-ghost btn-sm" data-action="verProdHist" data-id="'+pid+'" style="flex:1;height:36px;padding:0;font-size:15px;border-radius:8px">📋</button>'
         + '</div>'
-        + '<button class="btn btn-ghost btn-sm" data-action="verProdHist" data-id="'+pid+'" style="padding:8px 10px">📋</button>'
-        + '<button class="btn btn-ghost btn-sm" data-action="openProd" data-id="'+pid+'" style="padding:8px 10px">✏️</button>'
-        + '<button class="btn btn-danger btn-sm" data-action="delProd" data-id="'+pid+'" style="padding:8px 10px">🗑️</button>'
         + '</div>'
         + '</div>';
     }
@@ -7078,7 +7075,7 @@ function renderProds(q) {
           (p.image?'<img src="'+p.image+'" loading="lazy" decoding="async" data-action="openImg">':''),
           '<span style="position:absolute;top:6px;right:6px;font-size:12px;font-weight:700;padding:3px 8px;border-radius:20px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);color:'+(p.stock<0?'#dc2626':low?'#ea580c':p.stock===0?'#6b7280':'#16a34a')+'">'+st+'</span>',
           (!hasPx?'<span style="position:absolute;top:6px;left:6px;background:rgba(232,255,71,.9);color:#1a1a2e;font-size:9px;font-weight:700;padding:2px 6px;border-radius:4px">SIN PRECIO</span>':''),
-          '<button data-action="togSinStockManual" data-id="'+pid+'" style="position:absolute;bottom:6px;left:6px;right:6px;font-size:11.5px;font-weight:800;padding:7px;border-radius:10px;border:none;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.3);'+(p.sinStockManual?'background:#dc2626;color:#fff':'background:#16a34a;color:#fff')+'">'+(p.sinStockManual?'\u2713 Volver a mostrar en tienda':'\ud83d\udeab Marcar SIN STOCK en tienda')+'</button>',
+          '',
         '</div>',
         '<div class="prod-body" data-action="openProd" data-id="'+pid+'">',
           '<div class="prod-name">'+p.name+'</div>',
@@ -7087,10 +7084,15 @@ function renderProds(q) {
           (p.wholesalePrice&&p.wholesaleQty?'<div style="font-size:12px;color:var(--accent2)">Mayor: $'+p.wholesalePrice.toFixed(2)+' x'+p.wholesaleQty+'</div>':''),
           (p.cost>0?'<div style="font-size:12px;color:'+(p.price>0&&(((p.price-p.cost)/p.price)*100)<10?'var(--accent3)':'var(--text3)')+'">Margen: '+(p.price>0?(((p.price-p.cost)/p.price)*100).toFixed(0)+'%':'---')+'</div>':''),
         '</div>',
-        '<div class="prod-actions">',
-          '<button class="btn btn-ghost btn-sm" data-action="openProd" data-id="'+pid+'">&#9999;&#65039;</button>',
-          '<button class="btn btn-danger btn-sm" data-action="delProd" data-id="'+pid+'">&#128465;&#65039;</button>',
+        '<div style="padding:8px 10px;border-top:1px solid var(--border);display:flex;flex-direction:column;gap:5px">',
+          _tdaEstBtn(p, ''),
+          '<div style="display:flex;gap:5px">',
+            _tdaIcoBtn('togOferta', pid, p.oferta, '#dc2626', '🔥'),
+            _tdaIcoBtn('togFlyer', pid, p.enFlyer, '#3483fa', '📢'),
+            '<button class="btn btn-primary btn-sm" data-action="togQE" data-id="'+pid+'" style="flex:1;height:36px;padding:0;font-size:15px;border-radius:8px">💲</button>',
+          '</div>',
         '</div>',
+        '<div class="qe-panel" id="qe-'+pid+'">', _qeCamposHtml(p), '</div>',
       '</div>'
     ].join('');
   }).join('');
@@ -7098,6 +7100,70 @@ function renderProds(q) {
 
 // 4.22.25: en modo Flyer rapido, tocar cualquier parte de la ficha la marca (antes en vista lista solo respondia el lapiz)
 function _frSel(pid){ return (window._flyerRapidoActivo && window._flyerRapidoSeleccion && window._flyerRapidoSeleccion.has(pid)) ? ';outline:3px solid #ff6b35;background:#fff3e0' : ''; }
+// 4.22.51: campos del cambio rápido de precio (lista con foto y tarjetas)
+function _qeCamposHtml(p) {
+  const pid = p.id;
+  return ''
+    + '<div style="display:grid;grid-template-columns:auto 1fr;gap:4px 6px;align-items:center;margin-bottom:4px">'
+    + '<span style="font-size:11px;color:var(--text2)">Min</span><input type="number" id="qr-'+pid+'" value="'+(p.price||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:100%">'
+    + '<span style="font-size:11px;color:var(--accent2)">May</span><div style="display:flex;gap:4px"><input type="number" id="qw-'+pid+'" value="'+(p.wholesalePrice||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);flex:1"><input type="number" id="qq-'+pid+'" value="'+(p.wholesaleQty||'')+'" placeholder="uds" inputmode="numeric" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:50px"></div>'
+    + '<span style="font-size:11px;color:var(--text3)">Costo</span><input type="number" id="qc-'+pid+'" value="'+(p.cost||'')+'" placeholder="0" inputmode="decimal" style="padding:4px 6px;border:1px solid var(--border);border-radius:6px;font-size:13px;background:var(--surface2);color:var(--text);width:100%">'
+    + '</div>'
+    + '<div style="display:flex;gap:6px"><button class="btn btn-primary btn-sm" style="flex:1;font-size:12px" data-action="saveQE" data-id="'+pid+'">Guardar</button><button class="btn btn-ghost btn-sm" style="font-size:12px" data-action="togQE" data-id="'+pid+'">✕</button></div>';
+}
+// 4.22.51: estado del producto en la tienda (un solo botón con 3 estados)
+function _tdaEstado(p) {
+  if(!p || p.visible === false) return 'oculto';
+  if(p.sinStockManual) return 'nodisp';
+  return 'venta';
+}
+const _TDA_EST = {
+  venta:  { t:'En venta',      i:'🟢', bg:'#dcfce7', c:'#166534', bd:'#86efac', d:'Se ve y se puede pedir' },
+  nodisp: { t:'No disponible', i:'🟠', bg:'#ffedd5', c:'#9a3412', bd:'#fdba74', d:'Se ve pero no se puede pedir' },
+  oculto: { t:'Oculto',        i:'⚫', bg:'#f1f5f9', c:'#475569', bd:'#cbd5e1', d:'No aparece en la tienda' }
+};
+function _tdaEstBtn(p, extra) {
+  const e = _TDA_EST[_tdaEstado(p)];
+  return '<button data-action="tdaEstMenu" data-id="'+p.id+'" style="width:100%;height:34px;border-radius:9px;border:1px solid '+e.bd+';background:'+e.bg+';color:'+e.c+';font-size:12.5px;font-weight:800;cursor:pointer;font-family:inherit;white-space:nowrap;'+(extra||'')+'">'+e.i+' '+e.t+' <span style="font-size:10px;opacity:.7">▼</span></button>';
+}
+function _tdaIcoBtn(action, pid, on, color, ico) {
+  return '<button class="btn btn-sm" data-action="'+action+'" data-id="'+pid+'" style="flex:1;height:36px;padding:0;font-size:15px;border-radius:8px;border:none;background:'+(on?color:'#efefef')+';color:'+(on?'#fff':'#ccc')+'">'+ico+'</button>';
+}
+function tdaEstMenu(id) {
+  const p = S.products.find(x=>x.id===id);
+  if(!p) return;
+  const act = _tdaEstado(p);
+  const op = ['venta','nodisp','oculto'].map(function(k){
+    const e = _TDA_EST[k], sel = k === act;
+    return '<button onclick="tdaEstSet(\''+id+'\',\''+k+'\')" style="display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 12px;margin-top:8px;border-radius:12px;cursor:pointer;font-family:inherit;border:'+(sel?'2px solid '+e.c:'1px solid var(--border)')+';background:'+(sel?e.bg:'#fff')+'">'
+      + '<span style="font-size:20px">'+e.i+'</span>'
+      + '<span style="flex:1"><span style="display:block;font-size:15.5px;font-weight:800;color:'+(sel?e.c:'var(--text)')+'">'+e.t+'</span><span style="display:block;font-size:12.5px;color:var(--text3);margin-top:1px">'+e.d+'</span></span>'
+      + (sel?'<span style="font-size:18px;font-weight:900;color:'+e.c+'">✓</span>':'')
+      + '</button>';
+  }).join('');
+  _fOv('<div style="background:#fff;width:100%;max-width:440px;border-radius:16px 16px 0 0;padding:16px 16px 20px">'
+    + '<div style="font-size:13px;color:var(--text3)">En la tienda:</div>'
+    + '<div style="font-size:16.5px;font-weight:900;color:var(--text);line-height:1.25">'+escH(p.name||'')+'</div>'
+    + op
+    + '<button onclick="_fCerrarOv()" style="'+_F_BTN+';background:transparent;color:var(--text3)">Cancelar</button>'
+    + '</div>', false);
+}
+function tdaEstSet(id, est) {
+  const p = S.products.find(x=>x.id===id);
+  _fCerrarOv();
+  if(!p || _tdaEstado(p) === est) return;
+  let msg = '';
+  if(est === 'venta') { p.visible = true; p.sinStockManual = false; msg = 'En venta en la tienda'; }
+  else if(est === 'nodisp') {
+    p.visible = true; p.sinStockManual = true; msg = 'No disponible en la tienda';
+    if(p.oferta) { const sn = _ofeQuitar(p); msg += ' · se sacó de oferta' + (sn && sn.rp ? ' y volvió a ' + fmtPesos(p.price) : ''); }
+  }
+  else { p.visible = false; p.sinStockManual = false; msg = 'Oculto: ya no aparece en la tienda'; }
+  try{ _markDirty('products', p.id); }catch(e){}
+  save(['products']);
+  renderProds(document.getElementById('prod-search').value);
+  toast(msg);
+}
 // Event delegation for product grid
 document.getElementById('page-productos').addEventListener('click', function(e) {
   if(window._flyerRapidoActivo) {
@@ -7110,6 +7176,7 @@ document.getElementById('page-productos').addEventListener('click', function(e) 
   const id = el.dataset.id;
   if(action==='verProdHist') { verProdHistorial(id); return; }
   if(action==='togSinStockManual') { toggleSinStockManual(id); return; }
+  if(action==='tdaEstMenu') { tdaEstMenu(id); return; }
   if(action==='openProd') { if(window._flyerRapidoActivo) { toggleFlyerRapidoProd(id); return; } openProd(id); }
   else if(action==='togQE') togQE(id);
   else if(action==='saveQE') saveQE(id);
@@ -7463,12 +7530,17 @@ function saveQE(id) {
   toast(p.name.substring(0,20)+' guardado');
 }
 
+function prodBorrarDesdeFicha() {
+  if(!S.editId) return;
+  if(delProd(S.editId)) { S.editId = null; closeM('mprod'); }
+}
 function delProd(id) {
-  if(!confirm('Eliminar este producto?')) return;
+  if(!confirm('Eliminar este producto?')) return false;
   S.products = S.products.filter(p=>p.id!==id);
   try{ if(window._fbDeleteDoc) _fbDeleteDoc('products', id); }catch(e){}
   renderProds(); updDash(); save(['products']);
   toast('Eliminado');
+  return true;
 }
 
 function openImg(src,e) { e.stopPropagation(); document.getElementById('imgfull-src').src=src; document.getElementById('imgfull').classList.add('open'); }
@@ -19623,8 +19695,8 @@ function cfgSecAbrir(k) {
       ]],
       ['Filtros', [
         'Tocá uno para ver solo esos. Tocalo de nuevo para volver a ver todos.',
-        '<b>🚫 Fuera de tienda</b>: los que ocultaste de la tienda online.',
-        '<b>📦 Sin stock</b>: los que marcaste "SIN STOCK en tienda".',
+        '<b>⚫ Ocultos</b>: los que no aparecen en la tienda online.',
+        '<b>🟠 No disponibles</b>: los que se ven en la tienda pero no se pueden pedir.',
         '<b>📢 Flyer</b>: los que van en tu flyer de precios.',
         '<b>👁️ Tienda</b>: los que se ven en la tienda.',
         '<b>🔥 Oferta</b>: los que salen en "Ofertas de la semana" de la tienda.',
@@ -19633,12 +19705,12 @@ function cfgSecAbrir(k) {
       ['La tarjeta', [
         '<b>Stock</b> (arriba a la derecha): 🟢 normal · 🟠 llegó al stock mínimo · 🔴 "Faltan N" (vendiste más de lo que tenías).',
         '<b>SIN PRECIO</b>: no aparece en la tienda hasta que le pongas precio.',
-        '<b>Marcar SIN STOCK en tienda</b>: el producto se sigue viendo en la tienda pero no se puede pedir ("No disponible"). No cambia tu stock. Tocalo de nuevo para habilitarlo.',
+        '<b>Estado en la tienda</b> (el botón de color, igual en todas las vistas): 🟢 <b>En venta</b> se ve y se puede pedir · 🟠 <b>No disponible</b> se ve pero no se puede pedir (sale de oferta solo; no cambia tu stock) · ⚫ <b>Oculto</b> no aparece. Tocalo para cambiarlo.',
         '<b>Margen</b>: (precio − costo) ÷ precio. En rojo si es menos del 10%. <b>Mayor</b>: el precio mayorista y desde cuántas unidades.',
-        '<b>✏️</b>: editar todo (precios, costo, stock mínimo, proveedores, categoría, foto…). <b>🗑️</b>: borrar.'
+        'Tocá la <b>foto o el nombre</b> para editar todo (precios, costo, stock mínimo, proveedores, categoría, foto…). <b>🗑️ Borrar</b> está arriba de la ficha, al lado del título.'
       ]],
       ['En las vistas de lista', [
-        '<b>👁️</b> visible en la tienda · <b>🔥</b> oferta · <b>📢</b> flyer (en color = activado).',
+        'El mismo botón de <b>estado en la tienda</b> · <b>🔥</b> oferta · <b>📢</b> flyer (en color = activado). Tocá la foto o el nombre para editar.',
         '<b>📋</b>: historial del producto (compras, ventas y ajustes). <b>💲</b>: cambio rápido de precio, mayorista y costo.'
       ]],
       ['Al editar un producto', [
