@@ -2251,7 +2251,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 <div class="modal-overlay" id="mprod">
   <div class="modal">
     <div class="modal-handle"></div>
-    <div class="modal-header"><span class="modal-title" id="mprod-title">Nuevo Producto</span><button id="mprod-del" onclick="prodBorrarDesdeFicha()" style="display:none;margin-left:auto;margin-right:10px;padding:7px 12px;border-radius:10px;border:1px solid #fca5a5;background:#fee2e2;color:#b91c1c;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">🗑️ Borrar</button><button class="close-btn" onclick="closeM('mprod')">x</button></div>
+    <div class="modal-header"><span class="modal-title" id="mprod-title">Nuevo Producto</span><button id="mprod-del" onclick="prodBorrarDesdeFicha()" style="display:none;margin-left:auto;margin-right:10px;padding:7px 12px;border-radius:10px;border:1px solid #fca5a5;background:#fee2e2;color:#b91c1c;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit">🗑️ Borrar producto</button><button class="close-btn" onclick="closeM('mprod')">x</button></div>
     <div class="modal-body">
       <div class="form-group">
         <label class="fl">Foto del producto <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label>
@@ -4468,9 +4468,13 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.52', f:'02/12/2026', t:[
+    'Compras: al escribir el Total de un producto, el c/u se calcula mientras tipeás, y el total de la compra (abajo) también se actualiza al instante.',
+    'Productos: en la ficha el botón dice "Borrar producto", para no confundirlo con borrar la foto.'
+  ]},
   {v:'4.22.51', f:'02/12/2026', t:[
     'Productos: un solo botón muestra cómo está cada producto en la tienda: 🟢 En venta, 🟠 No disponible (se ve pero no se puede pedir) u ⚫ Oculto. Es igual en todas las vistas; tocándolo lo cambiás.',
-    'Productos: menos botones por producto. Para editar tocá la foto o el nombre; Borrar quedó arriba de la ficha, al lado del título.',
+    'Productos: menos botones por producto. Para editar tocá la foto o el nombre; Borrar producto quedó arriba de la ficha, al lado del título.',
     'Productos: los filtros ahora dicen ⚫ Ocultos y 🟠 No disponibles.'
   ]},
   {v:'4.22.50', f:'02/12/2026', t:[
@@ -8525,7 +8529,7 @@ function ncRenderList(q) {
           +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
           +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQ?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChangeVar(this);_ncFilaSync(this)" onchange="ncQtyChangeVar(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:16px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQ?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQ?'#fff':'var(--surface)')+';color:'+(hasQ?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
           +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
-          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="ncCostChangeVar(this);_ncFilaSync(this)" style="width:96px;height:34px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+          +'<input data-ncpid="'+p.id+'" data-ncvar="'+v+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncCostLive(this);_ncFilaSync(this)" onchange="ncCostChangeVar(this);_ncFilaSync(this)" style="width:96px;height:34px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
           +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
           +_ncTotInput(p.id, v, item, p)
           +'</div>'
@@ -8544,7 +8548,7 @@ function ncRenderList(q) {
       +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
       +'<input data-ncpid="'+p.id+'" data-field="qty" type="number" inputmode="decimal" step="0.1" placeholder="Cant." value="'+(hasQty?item.qty:'')+'" min="0" onfocus="this.select()" oninput="ncQtyChange(this);_ncFilaSync(this)" onchange="ncQtyChange(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid '+(hasQty?'var(--accent2)':'var(--border)')+';border-radius:10px;background:'+(hasQty?'#fff':'var(--surface)')+';color:'+(hasQty?'var(--accent2)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
       +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
-      +'<input data-ncpid="'+p.id+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="ncCostChange(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3);caret-color:var(--text3)">'
+      +'<input data-ncpid="'+p.id+'" data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncCostLive(this);_ncFilaSync(this)" onchange="ncCostChange(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3);caret-color:var(--text3)">'
       +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
       +_ncTotInput(p.id, '', item, p)
       +'</div>'
@@ -8625,7 +8629,7 @@ function ncCostChange(input) {
 function _ncTotInput(pid, variante, item, p) {
   const q = Number(item && item.qty) || 0, c = Number(item && item.cost) || Number(p && p.cost) || 0;
   const v = q > 0 && c > 0 ? Math.round(q * c) : '';
-  return '<input data-ncpid="'+pid+'"'+(variante?' data-ncvar="'+variante+'"':'')+' data-field="tot" type="number" inputmode="decimal" placeholder="$Total" value="'+v+'" min="0" onfocus="this.select()" onchange="ncTotChange(this)" style="width:96px;height:36px;text-align:center;font-size:15px;font-weight:700;border:1px solid var(--border);border-radius:8px;background:#fff;font-family:Inter,sans-serif;outline:none;color:var(--text)">';
+  return '<input data-ncpid="'+pid+'"'+(variante?' data-ncvar="'+variante+'"':'')+' data-field="tot" type="number" inputmode="decimal" placeholder="$Total" value="'+v+'" min="0" onfocus="this.select()" oninput="ncTotLive(this)" onchange="ncTotChange(this)" style="width:96px;height:36px;text-align:center;font-size:15px;font-weight:700;border:1px solid var(--border);border-radius:8px;background:#fff;font-family:Inter,sans-serif;outline:none;color:var(--text)">';
 }
 function _ncFilaInputs(el) {
   const box = el && el.closest('[data-ncbox]');
@@ -8648,8 +8652,22 @@ function ncTotChange(input) {
   const cu = Math.round(tot / q * 100) / 100;
   f.cost.value = cu;
   if(input.dataset.ncvar) ncCostChangeVar(f.cost); else ncCostChange(f.cost);
-  const exacto = Math.abs(cu * q - tot) < 0.5;
-  if(!exacto) toast('c/u $' + cu + ' (con redondeo da $' + Math.round(cu * q) + ')');
+}
+// 4.22.52: mientras se tipea, el c/u y el total de la compra se actualizan al instante (se guarda el costo del producto al terminar)
+function _ncCostLive(input) {
+  const pid = input.dataset.ncpid; if(!pid) return;
+  const key = input.dataset.ncvar ? pid + '|||' + input.dataset.ncvar : pid;
+  if(!ncItems[key]) ncItems[key] = {qty:0, cost:0};
+  ncItems[key].cost = parseFloat(input.value) || 0;
+  ncUpdateFooter();
+}
+function ncTotLive(input) {
+  const f = _ncFilaInputs(input); if(!f || !f.cost) return;
+  const tot = parseFloat(input.value) || 0;
+  const q = parseFloat(f.qty && f.qty.value) || 0;
+  if(tot <= 0 || q <= 0) return;
+  f.cost.value = Math.round(tot / q * 100) / 100;
+  _ncCostLive(f.cost);
 }
 function ncUpdateFooter() {
   let total = 0, count = 0;
@@ -8751,7 +8769,7 @@ function ncVolverAEditar(fromOpen) {
         +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Cant.</span>'
         +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="qty" type="number" inputmode="decimal" step="0.1" value="'+item.qty+'" min="0" onfocus="this.select()" oninput="'+changeFn+'(this);_ncFilaSync(this)" onchange="'+changeFn+'(this);_ncFilaSync(this)" style="width:96px;height:40px;text-align:center;font-size:17px;font-weight:700;caret-color:var(--accent2);border:2px solid var(--accent2);border-radius:10px;background:#fff;color:var(--accent2);font-family:Inter,sans-serif;outline:none">'
         +'<span style="font-size:11.5px;color:var(--text3);text-align:right">c/u</span>'
-        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncFilaSync(this)" onchange="'+costFn+'(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
+        +'<input data-ncpid="'+pid+'"'+dataVar+' data-field="cost" type="number" inputmode="decimal" placeholder="$Costo" value="'+(item.cost||'')+'" min="0" onfocus="this.select()" oninput="_ncCostLive(this);_ncFilaSync(this)" onchange="'+costFn+'(this);_ncFilaSync(this)" style="width:96px;height:36px;text-align:center;font-size:15px;border:1px solid var(--border);border-radius:8px;background:var(--surface);font-family:Inter,sans-serif;outline:none;color:var(--text3)">'
         +'<span style="font-size:11.5px;color:var(--text3);text-align:right">Total</span>'
         +_ncTotInput(pid, variante, item, p)
         +'</div>'
@@ -19707,7 +19725,7 @@ function cfgSecAbrir(k) {
         '<b>SIN PRECIO</b>: no aparece en la tienda hasta que le pongas precio.',
         '<b>Estado en la tienda</b> (el botón de color, igual en todas las vistas): 🟢 <b>En venta</b> se ve y se puede pedir · 🟠 <b>No disponible</b> se ve pero no se puede pedir (sale de oferta solo; no cambia tu stock) · ⚫ <b>Oculto</b> no aparece. Tocalo para cambiarlo.',
         '<b>Margen</b>: (precio − costo) ÷ precio. En rojo si es menos del 10%. <b>Mayor</b>: el precio mayorista y desde cuántas unidades.',
-        'Tocá la <b>foto o el nombre</b> para editar todo (precios, costo, stock mínimo, proveedores, categoría, foto…). <b>🗑️ Borrar</b> está arriba de la ficha, al lado del título.'
+        'Tocá la <b>foto o el nombre</b> para editar todo (precios, costo, stock mínimo, proveedores, categoría, foto…). <b>🗑️ Borrar producto</b> está arriba de la ficha, al lado del título.'
       ]],
       ['En las vistas de lista', [
         'El mismo botón de <b>estado en la tienda</b> · <b>🔥</b> oferta · <b>📢</b> flyer (en color = activado). Tocá la foto o el nombre para editar.',
