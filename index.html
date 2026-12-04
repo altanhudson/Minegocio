@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -1034,6 +1034,8 @@ select option{background:var(--surface2)}
 .prod-name{font-size:15px;font-weight:600;line-height:1.3;margin-bottom:4px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .prod-price{font-family:'Inter',sans-serif;font-size:16px;font-weight:800;color:var(--accent);margin-top:auto}
 .prod-no-price{color:var(--text3);font-size:15px}
+#nc-pagado::-webkit-inner-spin-button,#nc-pagado::-webkit-outer-spin-button,#prov-pago-monto::-webkit-inner-spin-button,#prov-pago-monto::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+#nc-pagado,#prov-pago-monto{-moz-appearance:textfield}
 .qe-panel{padding:10px;background:var(--bg);border-top:2px solid var(--accent);display:none}
 .qe-panel.open{display:block}
 .qe-row{display:flex;align-items:center;gap:8px;margin-bottom:8px}
@@ -1547,6 +1549,16 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <div class="totals-box">
         <div class="tot-row tot-grand"><span>TOTAL</span><span id="nc-total">$0.00</span></div>
       </div>
+      <div id="nc-pago-box" style="margin-top:12px;background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px">
+        <div style="display:flex;align-items:center;gap:10px">
+          <label for="nc-pagado" style="font-size:15px;font-weight:800;color:var(--text);flex:1">💵 Pagaste</label>
+          <input type="number" id="nc-pagado" inputmode="decimal" min="0" placeholder="$0" onfocus="this.select()" oninput="ncPagoInput()" style="width:130px;height:42px;text-align:center;font-size:17px;font-weight:800;border:1.5px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--text);font-family:Inter,sans-serif">
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+          <div id="nc-pago-estado" style="flex:1;font-size:13.5px;font-weight:700"></div>
+          <button type="button" onclick="ncPagoTotal()" style="background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:7px 12px;font-size:13px;font-weight:700;color:var(--text);cursor:pointer;font-family:inherit">Paga el total</button>
+        </div>
+      </div>
       <div class="form-group" style="margin-top:14px">
         <label class="fl">Foto de la factura</label>
         <div style="display:flex;gap:8px">
@@ -2005,6 +2017,15 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div style="font-size:14px;color:var(--text3);margin-bottom:12px;line-height:1.5">Cargá muchos productos de una vez desde una planilla (Excel o CSV). Los que ya existen se pueden actualizar. Antes de importar ves una vista previa, y después podés deshacer.</div>
         <button type="button" class="btn btn-primary btn-full" onclick="impAbrir()">📥 Importar desde Excel / CSV</button>
         <button type="button" id="cfg-imp-deshacer" class="btn btn-ghost btn-full" style="margin-top:8px;display:none" onclick="impDeshacer()">↩️ Deshacer última importación</button>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="card-header"><span class="card-title">🛒 Compras a proveedores</span></div>
+      <div style="padding:14px 16px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <label for="cfg-comp-pagadas" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Las compras nuevas quedan pagadas<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Prendido: al guardar una compra se toma como pagada por el total (lo podés cambiar en "Pagaste"). Apagado: quedan a pagar y lo que debés se ve en Proveedores.</span></label>
+          <input type="checkbox" class="sw-pill" role="switch" id="cfg-comp-pagadas" onchange="saveCfgCompPago()">
+        </div>
       </div>
     </div>
     </div>
@@ -4468,6 +4489,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.54', f:'04/12/2026', t:[
+    'Compras: en el resumen aparece "💵 Pagaste" con el total ya puesto. Si guardás sin tocar, queda pagada. Si pagaste menos, lo cambiás y la compra queda "Debés $X".',
+    'Proveedores: muestra cuánto le debés a cada uno y el botón "Registrar pago" (se descuenta primero de las compras más viejas).',
+    'Configuración → Productos → Compras a proveedores: si lo apagás, las compras nuevas quedan a pagar. Las compras que ya tenías cuentan como pagadas.'
+  ]},
   {v:'4.22.53', f:'04/12/2026', t:[
     'Facturas: si le ponés precio a un producto que no tenía, se guarda solo en su ficha para la próxima vez.',
     'Facturas: si el producto ya tenía precio y escribís otro, te pregunta si es solo para esa factura o si actualiza la ficha (también al cargar la factura, no solo en el resumen).',
@@ -4941,6 +4967,7 @@ function showPage(p) {
     try{ cfgTiendaAutoCargar(); }catch(e){}
     try{ cfgFactCargar(); }catch(e){}
     try{ cfgFaltAutoCargar(); }catch(e){}
+    try{ cfgCompPagoCargar(); }catch(e){}
     try{
       const inp = document.getElementById('cfg-horario-corte');
       if(inp && S.config && S.config.horarioCorte) inp.value = S.config.horarioCorte;
@@ -8472,7 +8499,84 @@ function cartQtyChange(input) {
 var ncItems = {};
 var ncProvId = ''; // pid -> {qty, cost}
 
+// ===== 4.22.54: pagos a proveedores =====
+// comp.pagado = cuánto se pagó de esa compra (sin el campo = compra vieja, cuenta como pagada).
+// comp.pagos = [{date, monto, ts}] pagos registrados después desde Proveedores.
+function _compPagoCfg() { const c = (S.config && S.config.compPago) || {}; return { pagadas: c.pagadas !== false }; }
+function _compDeuda(c) {
+  if(!c || c.draft || c.pagado == null) return 0;
+  const d = Math.round(((+c.total || 0) - (+c.pagado || 0)) * 100) / 100;
+  return d > 0.5 ? d : 0;
+}
+function _provDeuda(provId) { return (S.compras || []).filter(function(c){ return c.provId === provId; }).reduce(function(s, c){ return s + _compDeuda(c); }, 0); }
+function _ncTotalActual() { return Math.round(Object.values(ncItems).reduce(function(s, it){ return s + (it.qty > 0 ? it.qty * (it.cost || 0) : 0); }, 0) * 100) / 100; }
+function ncPagoRefrescar() {
+  const inp = document.getElementById('nc-pagado'); if(!inp) return;
+  const tot = _ncTotalActual();
+  if(!window._ncPagoManual) inp.value = _ncPagoDefTotal() ? tot : 0;
+  const pag = parseFloat(inp.value) || 0, est = document.getElementById('nc-pago-estado');
+  if(!est) return;
+  const d = Math.round((tot - pag) * 100) / 100;
+  if(d > 0.5) { est.style.color = '#c2410c'; est.textContent = '⚠️ Debés ' + fmtPesos(d); }
+  else if(d < -0.5) { est.style.color = '#b91c1c'; est.textContent = 'Pagaste ' + fmtPesos(-d) + ' de más'; }
+  else { est.style.color = '#15803d'; est.textContent = '✓ Pagada'; }
+}
+// Por defecto "Pagaste" sigue al total: en compra nueva según Configuración; al editar, si esa compra estaba paga
+function _ncPagoDefTotal() { return window._ncPagoDef != null ? !!window._ncPagoDef : _compPagoCfg().pagadas; }
+function ncPagoInput() { window._ncPagoManual = true; ncPagoRefrescar(); }
+function ncPagoTotal() { window._ncPagoManual = false; const inp = document.getElementById('nc-pagado'); if(inp) inp.value = _ncTotalActual(); ncPagoRefrescar(); }
+function cfgCompPagoCargar() { const el = document.getElementById('cfg-comp-pagadas'); if(el) el.checked = _compPagoCfg().pagadas; }
+function saveCfgCompPago() {
+  const on = !!(document.getElementById('cfg-comp-pagadas') || {}).checked;
+  S.config = S.config || {};
+  S.config.compPago = { pagadas: on, ts: Date.now() };
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+  toast(on ? 'Las compras nuevas quedan pagadas' : 'Las compras nuevas quedan a pagar');
+}
+function provRegistrarPago(provId) {
+  const pv = (S.proveedores || []).find(function(x){ return x.id === provId; });
+  const deuda = _provDeuda(provId);
+  if(!pv || !(deuda > 0)) { toast('No le debés nada'); return; }
+  _fOv('<div style="background:#fff;width:100%;max-width:440px;border-radius:16px 16px 0 0;padding:16px 16px 20px">'
+    + '<div style="font-size:13px;color:var(--text3)">Registrar pago a</div>'
+    + '<div style="font-size:17px;font-weight:900;color:var(--text)">' + escH(pv.name || '') + '</div>'
+    + '<div style="font-size:14px;color:#c2410c;font-weight:700;margin:6px 0 12px">Le debés ' + fmtPesos(deuda) + '</div>'
+    + '<label for="prov-pago-monto" style="font-size:14px;font-weight:700">Monto que le pagás</label>'
+    + '<input type="number" id="prov-pago-monto" inputmode="decimal" min="0" value="' + deuda + '" onfocus="this.select()" style="display:block;width:100%;box-sizing:border-box;margin-top:6px;height:48px;font-size:20px;font-weight:800;text-align:center;border:1.5px solid var(--border);border-radius:12px;font-family:Inter,sans-serif">'
+    + '<button onclick="provPagoConfirmar(\'' + provId + '\')" style="' + _F_BTN + ';background:var(--accent2);color:#fff;margin-top:12px">Guardar pago</button>'
+    + '<button onclick="_fCerrarOv()" style="' + _F_BTN + ';background:transparent;color:var(--text3)">Cancelar</button>'
+    + '</div>', false);
+}
+function provPagoConfirmar(provId) {
+  let monto = Math.round((parseFloat((document.getElementById('prov-pago-monto') || {}).value) || 0) * 100) / 100;
+  if(!(monto > 0)) { toast('Poné el monto'); return; }
+  const deuda = _provDeuda(provId);
+  if(monto > deuda + 0.5) { toast('Es más de lo que le debés (' + fmtPesos(deuda) + ')'); return; }
+  const comps = (S.compras || []).filter(function(c){ return c.provId === provId && _compDeuda(c) > 0; })
+    .sort(function(a, b){ return String(a.date).localeCompare(String(b.date)) || ((a.ts || 0) - (b.ts || 0)); });
+  const hoy = localDateStr(), ts = Date.now();
+  let resto = monto;
+  comps.forEach(function(c){
+    if(resto <= 0) return;
+    const aplica = Math.min(resto, _compDeuda(c));
+    c.pagado = Math.round(((+c.pagado || 0) + aplica) * 100) / 100;
+    c.pagos = (c.pagos || []).concat([{ date: hoy, monto: aplica, ts: ts }]);
+    resto = Math.round((resto - aplica) * 100) / 100;
+    try{ _markDirty('compras', c.id); }catch(e){}
+  });
+  save(['compras']);
+  _fCerrarOv();
+  try{ renderProvs(); }catch(e){}
+  try{ renderComps(); }catch(e){}
+  try{ if(typeof provDetId !== 'undefined' && provDetId === provId) showProvTab('compras'); }catch(e){}
+  const queda = _provDeuda(provId);
+  toast('Pago de ' + fmtPesos(monto) + ' registrado' + (queda > 0 ? ' · le debés ' + fmtPesos(queda) : ' · quedó al día'));
+}
 function openNuevaCompra(id) {
+  window._ncPagoManual = false; window._ncPagoDef = null;
+  { const _pi = document.getElementById('nc-pagado'); if(_pi) _pi.value = ''; }
   ncItems = {};
   ncProvId = null;
   window.ncEditId = null; // compra nueva — sin ID de edición
@@ -8825,6 +8929,7 @@ function ncVerResumen() {
     const ncTot = document.getElementById('nc-total');
     if(ncTot) ncTot.textContent = '$'+total.toFixed(2);
   }
+  try{ ncPagoRefrescar(); }catch(e){}
   showPage('resumen-compra');
 }
 
@@ -8893,6 +8998,13 @@ async function ncSaveComp() {
     draft: isDraft,
     items: compItems,
     total: total,
+    // 4.22.54: cuánto se pagó (campo "Pagaste"; por defecto el total si las compras quedan pagadas)
+    pagado: (function(){
+      const inp = document.getElementById('nc-pagado');
+      let v = inp && window._ncPagoManual ? (parseFloat(inp.value) || 0) : (_ncPagoDefTotal() ? total : 0);
+      return Math.max(0, Math.round(v * 100) / 100);
+    })(),
+    pagos: window.ncEditId ? ((S.compras.find(c=>c.id===window.ncEditId)||{}).pagos||[]) : [],
     // facturaUrl no tiene campo en este formulario — se preserva tal cual estaba
     // (o null si es una compra nueva), para que editar no borre la foto ya subida.
     facturaUrl: window.ncEditId ? ((S.compras.find(c=>c.id===window.ncEditId)||{}).facturaUrl||null) : null
@@ -11041,7 +11153,9 @@ function showProvTab(tab) {
   if(tab==='compras') {
     if(!comps.length) { cont.innerHTML=tabsHtml+'<div class="empty"><div class="ei">🏭</div><h3>Sin compras</h3></div>'; return; }
     const total = comps.reduce((s,c)=>s+c.total,0);
+    const _deuP = _provDeuda(provDetId);
     cont.innerHTML = tabsHtml
+      +(_deuP>0?'<div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:var(--rs);padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-size:13px;color:#9a3412;font-weight:700">Le debés</div><div style="font-family:Inter,sans-serif;font-size:22px;font-weight:900;color:#c2410c">'+fmtPesos(_deuP)+'</div></div><button onclick="provRegistrarPago(\''+provDetId+'\')" style="background:var(--accent2);color:#fff;border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">💵 Registrar pago</button></div>':'')
       +'<div style="background:var(--surface2);border-radius:var(--rs);padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">'
       +'<div><div style="font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:1px">Total comprado</div><div style="font-family:Inter,sans-serif;font-size:22px;font-weight:900;color:var(--accent)">$'+total.toFixed(0)+'</div></div>'
       +'<div style="font-size:14px;color:var(--text3)">'+comps.length+' compras</div>'
@@ -11050,7 +11164,7 @@ function showProvTab(tab) {
         return '<div onclick="verComp(\''+c.id+'\')" style="padding:12px 14px;cursor:pointer;'+(i>0?'border-top:1px solid var(--border)':'')+'">'
           +'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">'
           +'<div style="font-weight:700;font-size:15px">'+c.date+'</div>'
-          +'<div style="font-family:Inter,sans-serif;font-weight:800;color:var(--accent)">$'+c.total.toFixed(0)+'</div></div>'
+          +'<div style="text-align:right"><div style="font-family:Inter,sans-serif;font-weight:800;color:var(--accent)">$'+c.total.toFixed(0)+'</div>'+(_compDeuda(c)>0?'<div style="font-size:12px;font-weight:800;color:#c2410c">Debés '+fmtPesos(_compDeuda(c))+'</div>':'')+'</div></div>'
           +'<div style="font-size:14px;color:var(--text3)">'+c.items.map(it=>(it.name||it.prodId||'')+(it.qty?' x'+it.qty:'')).filter(Boolean).slice(0,4).join(', ')+(c.items.length>4?' +más...':'')+'</div>'
           +'</div>';
       }).join('')+'</div></div>';
@@ -11554,10 +11668,11 @@ function renderProvs(){
   el.innerHTML='<div class="card"><div style="padding:0">'+provs.map(pv=>{
     const comps=S.compras.filter(c=>c.provId===pv.id);
     const tot=comps.reduce((s,c)=>s+c.total,0);
+    const _deu=_provDeuda(pv.id);
     const init=pv.name.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase();
     return '<div class="list-item" style="position:relative" data-action="openProv" data-id="'+pv.id+'">'
       +'<div style="width:44px;height:44px;border-radius:12px;background:'+pv.color+'22;color:'+pv.color+';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;font-family:Inter,sans-serif">'+init+'</div>'
-      +'<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+pv.name+'</div><div style="font-size:14px;color:var(--text3)">'+(pv.phone||'')+' '+(pv.days?'- '+pv.days:'')+'</div></div>'
+      +'<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+pv.name+'</div><div style="font-size:14px;color:var(--text3)">'+(pv.phone||'')+' '+(pv.days?'- '+pv.days:'')+'</div>'+(_deu>0?'<div style="font-size:13px;font-weight:800;color:#c2410c;margin-top:2px">⚠️ Le debés '+fmtPesos(_deu)+'</div>':'')+'</div>'
       +'<div style="text-align:right;flex-shrink:0"><div style="font-family:Inter,sans-serif;font-weight:700;color:var(--accent);font-size:14px">$'+tot.toFixed(0)+'</div><div style="font-size:13px;color:var(--text3)">'+comps.length+' compras</div></div>'
       +'<button data-epid="'+pv.id+'" onclick="event.stopPropagation();openProv(this.dataset.epid)" style="margin-left:8px;background:var(--surface2);border:none;border-radius:8px;padding:6px 8px;font-size:16px;cursor:pointer;flex-shrink:0">✏️</button>'
       +'<button data-dpid="'+pv.id+'" onclick="event.stopPropagation();deleteProv(this.dataset.dpid)" style="margin-left:8px;background:rgba(220,38,38,.1);border:none;border-radius:8px;padding:6px 8px;color:var(--accent3);font-size:16px;cursor:pointer;flex-shrink:0">🗑️</button>'
@@ -11582,6 +11697,8 @@ function openComp(id) {
   // Usar page-nueva-compra para editar, igual que para nueva
   S.editId = id || null;
   window.ncEditId = id || null; // ID dedicado para compras — no se pisa al crear producto
+  window._ncPagoManual = false; window._ncPagoDef = null;
+  { const _pi = document.getElementById('nc-pagado'); if(_pi) _pi.value = ''; }
   ncItems = {};
   ncProvId = null;
   window._facturaFotoNC = null; // limpiar cualquier foto pendiente de una edicion anterior
@@ -11606,6 +11723,11 @@ function openComp(id) {
     document.getElementById('nc-date').value = c.date || localDateStr();
     document.getElementById('nc-notes').value = c.notes || '';
     document.getElementById('nc-draft').checked = !!c.draft;
+    // 4.22.54: lo pagado de esa compra (compra vieja sin el dato = pagada por el total)
+    { const _pi = document.getElementById('nc-pagado');
+      window._ncPagoManual = (c.pagado != null && Math.abs((+c.pagado || 0) - (+c.total || 0)) > 0.5);
+      window._ncPagoDef = (c.pagado == null || (+c.pagado || 0) >= (+c.total || 0) - 0.5);
+      if(_pi) _pi.value = window._ncPagoManual ? c.pagado : ''; }
     // Si la compra ya tiene una foto de factura subida, mostrarla — antes al
     // reabrir una compra existente la foto quedaba invisible, como si no
     // hubiera nada, aunque ya estuviera guardada en Storage.
@@ -11777,7 +11899,7 @@ function renderComps(){
       +'<div style="flex:1;min-width:0;cursor:pointer" data-action="verComp" data-id="'+c.id+'"><div style="font-weight:600;font-size:14px;display:flex;align-items:center;gap:6px">'+c.provName+(c.draft?'<span class="badge badge-blue">Borrador</span>':'')+'</div>'
       +'<div style="font-size:14px;color:var(--text3)">'+c.id+' - '+c.items.length+' productos'+'</div></div>'
       +'<div style="display:flex;align-items:center;gap:8px;flex-shrink:0">'
-      +'<div style="font-family:Inter,sans-serif;font-weight:800;color:var(--accent2);font-size:15px">$'+c.total.toFixed(0)+'</div>'
+      +'<div style="text-align:right"><div style="font-family:Inter,sans-serif;font-weight:800;color:var(--accent2);font-size:15px">$'+c.total.toFixed(0)+'</div>'+(_compDeuda(c)>0?'<div style="font-size:11.5px;font-weight:800;color:#c2410c;background:#ffedd5;border-radius:8px;padding:1px 6px;margin-top:2px">Debés '+fmtPesos(_compDeuda(c))+'</div>':'')+'</div>'
       +(c.facturaUrl
         ? '<button class="btn btn-sm" style="background:#dcfce7;color:#16a34a;border:1px solid #16a34a44;padding:6px 8px" data-action="verFacturaCompra" data-id="'+c.id+'">📄</button>'
         : '<button class="btn btn-sm" style="background:#eef2ff;color:#3483fa;border:1px solid #3483fa44;padding:6px 8px" data-action="agregarFacturaCompra" data-id="'+c.id+'">📷</button>')
@@ -11859,6 +11981,7 @@ function verComp(id){
         +'<div><div style="font-size:15px;font-weight:600;color:var(--text2)">Total de la compra</div><div style="font-size:13px;color:var(--text3)">'+_vcNum(unidades)+' unidades</div></div>'
         +'<div style="font-family:Inter,sans-serif;font-size:26px;font-weight:800;color:var(--accent2)">'+_vcPesos(c.total)+'</div>'
       +'</div>'
+      +(c.pagado!=null&&!c.draft?'<div style="display:flex;justify-content:space-between;font-size:14px;margin:-4px 0 12px"><span style="color:var(--text3)">Pagaste '+_vcPesos(c.pagado)+'</span>'+(_compDeuda(c)>0?'<b style="color:#c2410c">Debés '+_vcPesos(_compDeuda(c))+'</b>':'<b style="color:#15803d">✓ Pagada</b>')+'</div>':'')
       +'<div style="display:flex;gap:10px">'
         +'<button class="btn btn-primary" data-vc="editar" style="flex:1;justify-content:center;padding:13px;font-size:15px">✏️ Editar compra</button>'
         +'<button class="btn" data-vc="compartir" aria-label="Compartir" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);padding:13px 16px;font-size:15px">📤</button>'
@@ -14550,6 +14673,7 @@ function listaEjecutarCompra() {
     notes: 'Desde lista de compras',
     items: compItems,
     total,
+    pagado: _compPagoCfg().pagadas ? total : 0,
     draft: false
   };
   // Actualizar costos de productos existentes
