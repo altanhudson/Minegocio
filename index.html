@@ -4468,6 +4468,12 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.53', f:'04/12/2026', t:[
+    'Facturas: si le ponés precio a un producto que no tenía, se guarda solo en su ficha para la próxima vez.',
+    'Facturas: si el producto ya tenía precio y escribís otro, te pregunta si es solo para esa factura o si actualiza la ficha (también al cargar la factura, no solo en el resumen).',
+    'Arreglo: "Actualizar precio del producto" cambiaba el precio solo en ese celular y al sincronizar volvía el precio viejo (o $0). Ahora queda guardado.',
+    'Facturas: al guardar una factura con productos a $0 te avisa cuáles son.'
+  ]},
   {v:'4.22.52', f:'02/12/2026', t:[
     'Compras: al escribir el Total de un producto, el c/u se calcula mientras tipeás, y el total de la compra (abajo) también se actualiza al instante.',
     'Productos: en la ficha el botón dice "Borrar producto", para no confundirlo con borrar la foto.'
@@ -5452,6 +5458,7 @@ function barcodeAssignTo(prodId) {
   const prod = S.products.find(p=>p.id===prodId);
   if(!prod || !window._pendingBarcode) return;
   prod.barcode = window._pendingBarcode;
+  try{ _markDirty('products', prod.id); }catch(e){}
   save(['products']);
   toast('Código asignado a "'+prod.name+'"');
   // Ahora que está asignado, mostrar popup de cantidad
@@ -6474,7 +6481,7 @@ function borrarFoto() {
   // Si estamos editando, marcar imagen como borrada
   if(S.editId) {
     const p = S.products.find(x=>x.id===S.editId);
-    if(p) { p.image = null; save(['products']); toast('Foto eliminada'); }
+    if(p) { p.image = null; try{ _markDirty('products', p.id); }catch(e){} save(['products']); toast('Foto eliminada'); }
   }
 }
 function resetPhoto(em) {
@@ -8156,57 +8163,59 @@ function renderIItem(idx, item) {
   if(!existing) document.getElementById('inv-items').appendChild(wrap);
 }
 
+// 4.22.53: precio escrito en una factura -> ficha del producto.
+// Antes "Actualizar precio del producto" cambiaba el precio solo en este celular: no se marcaba
+// para subir a Firebase y al sincronizar volvia el precio viejo (o $0). Ahora se marca siempre.
+// Si el producto no tenia precio, se guarda solo. Si tenia, se pregunta (solo esta factura / ficha).
+function _precioAFicha(p, newPrice) {
+  const old = +p.price || 0;
+  if(old > 0 && old !== newPrice) {
+    if(!p.priceHistory) p.priceHistory = [];
+    p.priceHistory.push({price: old, date: new Date().toISOString()});
+    if(p.priceHistory.length > 10) p.priceHistory = p.priceHistory.slice(-10);
+  }
+  p.price = newPrice;
+  try{ _markDirty('products', p.id); }catch(e){}
+  save(['products']);
+}
+function _precioFichaPreguntar(p, newPrice, cb) {
+  if(!p || !(newPrice > 0) || p.price === newPrice) { cb('nada'); return; }
+  if(!((+p.price || 0) > 0)) {
+    _precioAFicha(p, newPrice);
+    toast('Precio $' + newPrice + ' guardado en la ficha de "' + p.name + '"');
+    cb('prod'); return;
+  }
+  const oldPrice = p.price;
+  document.getElementById('mprice-confirm-msg').textContent = 'Cambiando "'+p.name+'" de $'+oldPrice+' a $'+newPrice+'.';
+  const modal = document.getElementById('mprice-confirm');
+  modal.classList.add('open');
+  document.getElementById('mprice-btn-solo').onclick = function() { modal.classList.remove('open'); cb('solo'); };
+  document.getElementById('mprice-btn-prod').onclick = function() { modal.classList.remove('open'); _precioAFicha(p, newPrice); toast('Precio del producto actualizado'); cb('prod'); };
+  document.getElementById('mprice-btn-cancel').onclick = function() { modal.classList.remove('open'); cb('cancel', oldPrice); };
+}
+// En precio mayorista (cantidad que alcanza el mayorista) no se pregunta: es solo de esta factura
+function _precioEsMayorista(p, item) {
+  return !!(p && item && p.wholesalePrice > 0 && p.wholesaleQty > 0 && (item.qty || 0) >= p.wholesaleQty);
+}
 function resumePriceChange(input) {
   const idx = parseInt(input.dataset.iidx);
   const newPrice = parseFloat(input.value)||0;
   if(!S.invItems[idx]) return;
   const prodId = S.invItems[idx].prodId;
   const p = prodId ? S.products.find(x=>x.id===prodId) : null;
-
-  // Si el precio no cambió o no tiene producto, aplicar directo
-  if(!p || p.price === newPrice) {
-    S.invItems[idx].price = newPrice;
-    S.invItems[idx].retailPrice = newPrice;
-    calcTotals();
-    return;
-  }
-
-  const oldPrice = p.price;
-  // Mostrar modal con 3 opciones
-  document.getElementById('mprice-confirm-msg').textContent =
-    'Cambiando "'+p.name+'" de $'+oldPrice+' a $'+newPrice+'.';
-
-  const modal = document.getElementById('mprice-confirm');
-  modal.classList.add('open');
-
-  // Solo esta factura
-  document.getElementById('mprice-btn-solo').onclick = function() {
-    modal.classList.remove('open');
-    S.invItems[idx].price = newPrice;
-    S.invItems[idx].retailPrice = newPrice;
-    calcTotals();
-    renderIItem(idx, S.invItems[idx]);
-  };
-
-  // Actualizar producto
-  document.getElementById('mprice-btn-prod').onclick = function() {
-    modal.classList.remove('open');
-    S.invItems[idx].price = newPrice;
-    S.invItems[idx].retailPrice = newPrice;
-    p.price = newPrice;
-    save(['products']);
-    calcTotals();
-    renderIItem(idx, S.invItems[idx]);
-  };
-
-  // Cancelar
-  document.getElementById('mprice-btn-cancel').onclick = function() {
-    modal.classList.remove('open');
-    input.value = oldPrice;
-    S.invItems[idx].price = oldPrice;
-    S.invItems[idx].retailPrice = oldPrice;
-    calcTotals();
-  };
+  S.invItems[idx].price = newPrice;
+  S.invItems[idx].retailPrice = newPrice;
+  calcTotals();
+  if(!p || p.price === newPrice) return;
+  _precioFichaPreguntar(p, newPrice, function(ch, oldPrice) {
+    if(ch === 'cancel') {
+      input.value = oldPrice;
+      S.invItems[idx].price = oldPrice;
+      S.invItems[idx].retailPrice = oldPrice;
+      calcTotals();
+    }
+    if(ch !== 'nada') renderIItem(idx, S.invItems[idx]);
+  });
 }
 
 function cartAplicarATodos() {
@@ -8278,7 +8287,7 @@ function cartRenderList(q) {
           +' onfocus="cartFocusQty(this,true)" oninput="cartQtyChangeVar(this)"'
           +' style="width:64px;height:44px;text-align:center;font-size:18px;font-weight:700;border:2px solid '+(hasQtyV?'var(--accent)':'var(--border)')+';border-radius:10px;background:'+(hasQtyV?'#fff':'var(--surface)')+';color:'+(hasQtyV?'var(--accent)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
           +'<input data-pid="'+p.id+'" data-variante="'+v+'" type="number" inputmode="decimal" placeholder="$Precio" value="'+(hasQtyV?priceV:'')+'" min="0"'
-          +' onfocus="this.select()" oninput="cartPriceChangeVar(this)"'
+          +' onfocus="this.select()" oninput="cartPriceChangeVar(this)" onchange="cartPriceConfirm(this)"'
           +' style="width:84px;height:30px;text-align:center;font-size:13px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text3);font-family:Inter,sans-serif;outline:none;display:'+(hasQtyV?'block':'none')+'">'
           +'</div>'
           +'</div>';
@@ -8304,7 +8313,7 @@ function cartRenderList(q) {
       +' style="width:72px;height:48px;text-align:center;font-size:20px;font-weight:700;border:2px solid '+(hasQty?'var(--accent)':'var(--border)')+';border-radius:12px;background:'+(hasQty?'#fff':'var(--surface)')+';color:'+(hasQty?'var(--accent)':'var(--text)')+';font-family:Inter,sans-serif;outline:none">'
       +'<input id="cpreciou-'+p.id+'" data-pid="'+p.id+'" type="number" inputmode="decimal" placeholder="$Precio" value="'+(hasQty?itemPrice:'')+'" min="0"'
       +' onfocus="this.select()"'
-      +' oninput="cartPriceChange(this)"'
+      +' oninput="cartPriceChange(this)" onchange="cartPriceConfirm(this)"'
       +' style="width:90px;height:32px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text3);font-family:Inter,sans-serif;outline:none;display:'+(hasQty?'block':'none')+'">'
       +'</div>'
       +'</div>';
@@ -8344,6 +8353,19 @@ function cartPriceChange(input) {
   }
 }
 
+function cartPriceConfirm(input) {
+  const pid = input.dataset.pid, variante = input.dataset.variante;
+  const price = parseFloat(input.value)||0;
+  const p = S.products.find(x=>x.id===pid);
+  const idx = S.invItems.findIndex(i=>i.prodId===pid && (variante == null || (i.variante||'')===variante));
+  if(!p || idx < 0 || !(price > 0) || p.price === price) return;
+  if(_precioEsMayorista(p, S.invItems[idx])) return;
+  _precioFichaPreguntar(p, price, function(ch, oldPrice) {
+    if(ch !== 'cancel') return;
+    input.value = oldPrice;
+    if(variante != null) cartPriceChangeVar(input); else cartPriceChange(input);
+  });
+}
 function cartQtyChangeVar(input) {
   const pid = input.dataset.pid;
   const variante = input.dataset.variante;
@@ -8621,7 +8643,7 @@ function ncCostChange(input) {
   ncItems[pid].cost = cost;
   // Actualizar costo del producto para próximas veces
   const prod = S.products.find(p=>p.id===pid);
-  if(prod && cost>0) { prod.cost = cost; save(['products']); }
+  if(prod && cost>0) { prod.cost = cost; try{ _markDirty('products', prod.id); }catch(e){} save(['products']); }
   ncUpdateFooter();
 }
 
@@ -9348,6 +9370,9 @@ function saveInv() {
     if(qEl) item.qty = parseFloat(qEl.value)||1;
     if(pEl) item.price = parseFloat(pEl.value)||0;
   });
+  // 4.22.53: avisar si quedo algun producto a $0
+  { const cero = S.invItems.filter(function(it){ return !(it.price > 0) && (it.prodId || (it.desc||'').trim()); });
+    if(cero.length && !confirm('Hay productos a $0:\n\n' + cero.map(function(it){ const pp = it.prodId ? S.products.find(function(x){ return x.id === it.prodId; }) : null; return '• ' + ((pp && pp.name) || it.desc || 'Producto') + (it.variante ? ' (' + it.variante + ')' : '') + ' x' + (it.qty || 1); }).join('\n') + '\n\n¿Guardar la factura igual?')) { _savingInv = false; return; } }
   const sub=S.invItems.reduce((s,i)=>s+(i.qty*i.price),0);
   const subForRet = S.invItems.filter(i=>!isExcluded(i)).reduce((s,i)=>s+(i.qty*i.price),0);
   const _retPct = document.getElementById('i-desc-ret').checked ? descRetiroPct() : 0;
