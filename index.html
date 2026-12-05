@@ -1505,6 +1505,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       </div>
       <input type="date" id="nc-date" style="font-size:14px;padding:7px 6px;border:1px solid var(--border);border-radius:10px;background:var(--surface2);width:118px">
     </div>
+    <div id="nc-prov-saldo" style="display:none;margin:0;padding:8px 16px;font-size:14px;font-weight:800;border-bottom:1px solid;flex-shrink:0"></div>
     <div style="padding:8px 12px;background:var(--bg);border-bottom:1px solid var(--border);flex-shrink:0">
       <div style="display:flex;gap:8px;align-items:center">
         <div style="position:relative;flex:1">
@@ -1554,9 +1555,11 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
           <label for="nc-pagado" style="font-size:15px;font-weight:800;color:var(--text);flex:1">💵 Pagaste</label>
           <input type="number" id="nc-pagado" inputmode="decimal" min="0" placeholder="$0" onfocus="this.select()" oninput="ncPagoInput()" style="width:130px;height:42px;text-align:center;font-size:17px;font-weight:800;border:1.5px solid var(--border);border-radius:10px;background:var(--surface2);color:var(--text);font-family:Inter,sans-serif">
         </div>
-        <div style="display:flex;align-items:center;gap:10px;margin-top:8px">
-          <div id="nc-pago-estado" style="flex:1;font-size:13.5px;font-weight:700"></div>
+        <div id="nc-pago-anterior" style="display:none;font-size:13px;font-weight:700;margin-top:8px"></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <div id="nc-pago-estado" style="flex:1;min-width:140px;font-size:13.5px;font-weight:700"></div>
           <button type="button" onclick="ncPagoTotal()" style="background:var(--surface2);border:1px solid var(--border);border-radius:9px;padding:7px 12px;font-size:13px;font-weight:700;color:var(--text);cursor:pointer;font-family:inherit">Paga el total</button>
+          <button type="button" id="nc-pago-btn-deuda" onclick="ncPagoConDeuda()" style="display:none;background:#fff7ed;border:1px solid #fdba74;border-radius:9px;padding:7px 12px;font-size:13px;font-weight:800;color:#c2410c;cursor:pointer;font-family:inherit">Pagar también la deuda</button>
         </div>
       </div>
       <div class="form-group" style="margin-top:14px">
@@ -4489,6 +4492,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.55', f:'04/12/2026', t:[
+    'Compras: al elegir el proveedor te avisa si le debés o si tenés saldo a favor. En el resumen está el botón "Pagar también la deuda".',
+    'Saldo a favor: si pagás de más (en la compra o en "Registrar pago"), primero salda las compras viejas y lo que sobra queda a favor. En la próxima compra se descuenta solo de "Pagaste".',
+    'Lista de compras: debajo de cada proveedor dice si le debés o si tenés a favor.'
+  ]},
   {v:'4.22.54', f:'04/12/2026', t:[
     'Compras: en el resumen aparece "💵 Pagaste" con el total ya puesto. Si guardás sin tocar, queda pagada. Si pagaste menos, lo cambiás y la compra queda "Debés $X".',
     'Proveedores: muestra cuánto le debés a cada uno y el botón "Registrar pago" (se descuenta primero de las compras más viejas).',
@@ -8508,18 +8516,84 @@ function _compDeuda(c) {
   const d = Math.round(((+c.total || 0) - (+c.pagado || 0)) * 100) / 100;
   return d > 0.5 ? d : 0;
 }
-function _provDeuda(provId) { return (S.compras || []).filter(function(c){ return c.provId === provId; }).reduce(function(s, c){ return s + _compDeuda(c); }, 0); }
+// 4.22.55: saldo neto con el proveedor (positivo = le debés; negativo = a favor). exclId: sin contar esa compra.
+function _provSaldo(provId, exclId) {
+  const t = (S.compras || []).reduce(function(sum, c){
+    if(c.provId !== provId || c.draft || c.pagado == null || c.id === exclId) return sum;
+    return sum + (+c.total || 0) - (+c.pagado || 0);
+  }, 0);
+  const r = Math.round(t * 100) / 100;
+  return Math.abs(r) < 0.5 ? 0 : r;
+}
+function _provDeuda(provId) { return Math.max(0, _provSaldo(provId)); }
+function _provFavor(provId) { return Math.max(0, -_provSaldo(provId)); }
+function _provSaldoTxt(saldo) {
+  if(saldo > 0) return { t: '⚠️ Le debés ' + fmtPesos(saldo), c: '#c2410c', bg: '#fff7ed', bd: '#fdba74' };
+  if(saldo < 0) return { t: '🟢 A favor ' + fmtPesos(-saldo), c: '#15803d', bg: '#f0fdf4', bd: '#86efac' };
+  return null;
+}
+// Ordena el saldo: lo pagado de más en una compra salda primero las compras viejas con deuda;
+// si sobra, queda como saldo a favor en la compra más nueva. No cambia el saldo total.
+function _provNormalizar(provId) {
+  const comps = (S.compras || []).filter(function(c){ return c.provId === provId && !c.draft && c.pagado != null; })
+    .sort(function(a, b){ return String(a.date).localeCompare(String(b.date)) || ((a.ts || 0) - (b.ts || 0)) || String(a.id).localeCompare(String(b.id)); });
+  if(!comps.length) return;
+  const r2 = function(n){ return Math.round(n * 100) / 100; };
+  const antes = comps.map(function(c){ return +c.pagado || 0; });
+  let pool = 0;
+  comps.forEach(function(c){ const x = r2((+c.pagado || 0) - (+c.total || 0)); if(x > 0) { pool = r2(pool + x); c.pagado = +c.total || 0; } });
+  comps.forEach(function(c){
+    if(pool <= 0) return;
+    const d = r2((+c.total || 0) - (+c.pagado || 0));
+    if(d > 0) { const a = Math.min(pool, d); c.pagado = r2((+c.pagado || 0) + a); pool = r2(pool - a); }
+  });
+  if(pool > 0) { const u = comps[comps.length - 1]; u.pagado = r2((+u.pagado || 0) + pool); }
+  comps.forEach(function(c, k){ if(Math.abs((+c.pagado || 0) - antes[k]) > 0.001) { try{ _markDirty('compras', c.id); }catch(e){} } });
+}
+function _ncProvActual() { return ncProvId || ((document.getElementById('nc-prov') || {}).value) || ''; }
+function ncProvSaldoAviso() {
+  const el = document.getElementById('nc-prov-saldo'); if(!el) return;
+  const pv = _ncProvActual();
+  const sx = pv ? _provSaldoTxt(_provSaldo(pv, window.ncEditId || null)) : null;
+  if(!sx) { el.style.display = 'none'; el.textContent = ''; return; }
+  el.style.display = 'block'; el.style.color = sx.c; el.style.background = sx.bg; el.style.borderColor = sx.bd;
+  el.textContent = sx.t + (sx.c === '#c2410c' ? ' de compras anteriores' : ' con este proveedor');
+}
 function _ncTotalActual() { return Math.round(Object.values(ncItems).reduce(function(s, it){ return s + (it.qty > 0 ? it.qty * (it.cost || 0) : 0); }, 0) * 100) / 100; }
 function ncPagoRefrescar() {
   const inp = document.getElementById('nc-pagado'); if(!inp) return;
   const tot = _ncTotalActual();
-  if(!window._ncPagoManual) inp.value = _ncPagoDefTotal() ? tot : 0;
-  const pag = parseFloat(inp.value) || 0, est = document.getElementById('nc-pago-estado');
+  const pv = _ncProvActual();
+  const prev = pv ? _provSaldo(pv, window.ncEditId || null) : 0;
+  const nueva = window._ncPagoDef == null;
+  const usaFavor = !window._ncPagoManual && nueva && _ncPagoDefTotal() && prev < 0;
+  if(!window._ncPagoManual) inp.value = _ncPagoDefTotal() ? (usaFavor ? Math.max(0, Math.round((tot + prev) * 100) / 100) : tot) : 0;
+  const pag = parseFloat(inp.value) || 0;
+  const est = document.getElementById('nc-pago-estado'), ant = document.getElementById('nc-pago-anterior'), bDeu = document.getElementById('nc-pago-btn-deuda');
+  if(ant) {
+    const sx = _provSaldoTxt(prev);
+    ant.style.display = sx ? 'block' : 'none';
+    ant.style.color = sx ? sx.c : '';
+    ant.textContent = sx ? ('Saldo anterior: ' + sx.t.replace(/^\S+\s/, '').toLowerCase()) + (usaFavor ? ' · se usa en esta compra' : '') : '';
+  }
+  if(bDeu) bDeu.style.display = prev > 0 ? '' : 'none';
   if(!est) return;
-  const d = Math.round((tot - pag) * 100) / 100;
-  if(d > 0.5) { est.style.color = '#c2410c'; est.textContent = '⚠️ Debés ' + fmtPesos(d); }
-  else if(d < -0.5) { est.style.color = '#b91c1c'; est.textContent = 'Pagaste ' + fmtPesos(-d) + ' de más'; }
-  else { est.style.color = '#15803d'; est.textContent = '✓ Pagada'; }
+  const fin = Math.round((prev + tot - pag) * 100) / 100;
+  if(prev === 0) {
+    if(fin > 0.5) { est.style.color = '#c2410c'; est.textContent = '⚠️ Debés ' + fmtPesos(fin); }
+    else if(fin < -0.5) { est.style.color = '#15803d'; est.textContent = '🟢 Quedan ' + fmtPesos(-fin) + ' a favor'; }
+    else { est.style.color = '#15803d'; est.textContent = '✓ Pagada'; }
+  } else {
+    if(fin > 0.5) { est.style.color = '#c2410c'; est.textContent = '⚠️ Quedás debiendo ' + fmtPesos(fin); }
+    else if(fin < -0.5) { est.style.color = '#15803d'; est.textContent = '🟢 Quedan ' + fmtPesos(-fin) + ' a favor'; }
+    else { est.style.color = '#15803d'; est.textContent = '✓ Quedás al día'; }
+  }
+}
+function ncPagoConDeuda() {
+  const pv = _ncProvActual(); const prev = pv ? _provSaldo(pv, window.ncEditId || null) : 0;
+  window._ncPagoManual = true;
+  const inp = document.getElementById('nc-pagado'); if(inp) inp.value = Math.round((_ncTotalActual() + Math.max(0, prev)) * 100) / 100;
+  ncPagoRefrescar();
 }
 // Por defecto "Pagaste" sigue al total: en compra nueva según Configuración; al editar, si esa compra estaba paga
 function _ncPagoDefTotal() { return window._ncPagoDef != null ? !!window._ncPagoDef : _compPagoCfg().pagadas; }
@@ -8543,7 +8617,7 @@ function provRegistrarPago(provId) {
     + '<div style="font-size:13px;color:var(--text3)">Registrar pago a</div>'
     + '<div style="font-size:17px;font-weight:900;color:var(--text)">' + escH(pv.name || '') + '</div>'
     + '<div style="font-size:14px;color:#c2410c;font-weight:700;margin:6px 0 12px">Le debés ' + fmtPesos(deuda) + '</div>'
-    + '<label for="prov-pago-monto" style="font-size:14px;font-weight:700">Monto que le pagás</label>'
+    + '<label for="prov-pago-monto" style="font-size:14px;font-weight:700">Monto que le pagás</label><div style="font-size:12.5px;color:var(--text3);margin-top:2px">Si pagás de más, queda a favor para la próxima compra.</div>'
     + '<input type="number" id="prov-pago-monto" inputmode="decimal" min="0" value="' + deuda + '" onfocus="this.select()" style="display:block;width:100%;box-sizing:border-box;margin-top:6px;height:48px;font-size:20px;font-weight:800;text-align:center;border:1.5px solid var(--border);border-radius:12px;font-family:Inter,sans-serif">'
     + '<button onclick="provPagoConfirmar(\'' + provId + '\')" style="' + _F_BTN + ';background:var(--accent2);color:#fff;margin-top:12px">Guardar pago</button>'
     + '<button onclick="_fCerrarOv()" style="' + _F_BTN + ';background:transparent;color:var(--text3)">Cancelar</button>'
@@ -8552,30 +8626,26 @@ function provRegistrarPago(provId) {
 function provPagoConfirmar(provId) {
   let monto = Math.round((parseFloat((document.getElementById('prov-pago-monto') || {}).value) || 0) * 100) / 100;
   if(!(monto > 0)) { toast('Poné el monto'); return; }
-  const deuda = _provDeuda(provId);
-  if(monto > deuda + 0.5) { toast('Es más de lo que le debés (' + fmtPesos(deuda) + ')'); return; }
-  const comps = (S.compras || []).filter(function(c){ return c.provId === provId && _compDeuda(c) > 0; })
-    .sort(function(a, b){ return String(a.date).localeCompare(String(b.date)) || ((a.ts || 0) - (b.ts || 0)); });
-  const hoy = localDateStr(), ts = Date.now();
-  let resto = monto;
-  comps.forEach(function(c){
-    if(resto <= 0) return;
-    const aplica = Math.min(resto, _compDeuda(c));
-    c.pagado = Math.round(((+c.pagado || 0) + aplica) * 100) / 100;
-    c.pagos = (c.pagos || []).concat([{ date: hoy, monto: aplica, ts: ts }]);
-    resto = Math.round((resto - aplica) * 100) / 100;
-    try{ _markDirty('compras', c.id); }catch(e){}
-  });
+  // El pago se anota en la compra más nueva y después se reparte: salda las más viejas y lo que sobre queda a favor
+  const comps = (S.compras || []).filter(function(c){ return c.provId === provId && !c.draft && c.pagado != null; })
+    .sort(function(a, b){ return String(a.date).localeCompare(String(b.date)) || ((a.ts || 0) - (b.ts || 0)) || String(a.id).localeCompare(String(b.id)); });
+  if(!comps.length) { toast('No hay compras para anotar el pago'); return; }
+  const u = comps[comps.length - 1];
+  u.pagado = Math.round(((+u.pagado || 0) + monto) * 100) / 100;
+  u.pagos = (u.pagos || []).concat([{ date: localDateStr(), monto: monto, ts: Date.now() }]);
+  try{ _markDirty('compras', u.id); }catch(e){}
+  _provNormalizar(provId);
   save(['compras']);
   _fCerrarOv();
   try{ renderProvs(); }catch(e){}
   try{ renderComps(); }catch(e){}
   try{ if(typeof provDetId !== 'undefined' && provDetId === provId) showProvTab('compras'); }catch(e){}
-  const queda = _provDeuda(provId);
-  toast('Pago de ' + fmtPesos(monto) + ' registrado' + (queda > 0 ? ' · le debés ' + fmtPesos(queda) : ' · quedó al día'));
+  const sal = _provSaldo(provId);
+  toast('Pago de ' + fmtPesos(monto) + ' registrado' + (sal > 0 ? ' · le debés ' + fmtPesos(sal) : sal < 0 ? ' · quedan ' + fmtPesos(-sal) + ' a favor' : ' · quedó al día'));
 }
 function openNuevaCompra(id) {
   window._ncPagoManual = false; window._ncPagoDef = null;
+  setTimeout(function(){ try{ ncProvSaldoAviso(); }catch(e){} }, 0);
   { const _pi = document.getElementById('nc-pagado'); if(_pi) _pi.value = ''; }
   ncItems = {};
   ncProvId = null;
@@ -8951,6 +9021,7 @@ function ncProvSelect(id, name) {
   document.getElementById('nc-prov-search').value = name;
   document.getElementById('nc-prov-drop').style.display = 'none';
   ncProvId = id;
+  try{ ncProvSaldoAviso(); }catch(e){}
   // Al cambiar de proveedor hay que volver a pintar la lista para que los costos
   // sugeridos pasen a ser los de ESTE proveedor. Solo afecta a los productos que
   // todavía no se cargaron: los que ya tienen cantidad conservan lo que se escribió.
@@ -9001,7 +9072,8 @@ async function ncSaveComp() {
     // 4.22.54: cuánto se pagó (campo "Pagaste"; por defecto el total si las compras quedan pagadas)
     pagado: (function(){
       const inp = document.getElementById('nc-pagado');
-      let v = inp && window._ncPagoManual ? (parseFloat(inp.value) || 0) : (_ncPagoDefTotal() ? total : 0);
+      if(inp && !window._ncPagoManual) { try{ ncPagoRefrescar(); }catch(e){} }
+      let v = inp ? (parseFloat(inp.value) || 0) : (_ncPagoDefTotal() ? total : 0);
       return Math.max(0, Math.round(v * 100) / 100);
     })(),
     pagos: window.ncEditId ? ((S.compras.find(c=>c.id===window.ncEditId)||{}).pagos||[]) : [],
@@ -9039,6 +9111,7 @@ async function ncSaveComp() {
   try{document.getElementById('page-nueva-compra').classList.remove('active');}catch(e){}
   try{ recalcAllStocks(); recalcClientCredits(); }catch(e){}
   try{_markDirty('compras', comp.id);}catch(e){}
+  try{ if(!comp.draft) _provNormalizar(comp.provId); }catch(e){}
   try{renderComps();}catch(e){}
   try{renderProds();}catch(e){}
   try{renderStockAlertas();}catch(e){}
@@ -11153,8 +11226,9 @@ function showProvTab(tab) {
   if(tab==='compras') {
     if(!comps.length) { cont.innerHTML=tabsHtml+'<div class="empty"><div class="ei">🏭</div><h3>Sin compras</h3></div>'; return; }
     const total = comps.reduce((s,c)=>s+c.total,0);
-    const _deuP = _provDeuda(provDetId);
+    const _deuP = _provDeuda(provDetId), _favP = _provFavor(provDetId);
     cont.innerHTML = tabsHtml
+      +(_favP>0?'<div style="background:#f0fdf4;border:1.5px solid #86efac;border-radius:var(--rs);padding:12px 14px;margin-bottom:12px"><div style="font-size:13px;color:#166534;font-weight:700">A favor</div><div style="font-family:Inter,sans-serif;font-size:22px;font-weight:900;color:#15803d">'+fmtPesos(_favP)+'</div><div style="font-size:12.5px;color:#166534">Se descuenta solo en la próxima compra.</div></div>':'')
       +(_deuP>0?'<div style="background:#fff7ed;border:1.5px solid #fdba74;border-radius:var(--rs);padding:12px 14px;margin-bottom:12px;display:flex;align-items:center;gap:10px"><div style="flex:1"><div style="font-size:13px;color:#9a3412;font-weight:700">Le debés</div><div style="font-family:Inter,sans-serif;font-size:22px;font-weight:900;color:#c2410c">'+fmtPesos(_deuP)+'</div></div><button onclick="provRegistrarPago(\''+provDetId+'\')" style="background:var(--accent2);color:#fff;border:none;border-radius:10px;padding:11px 14px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit">💵 Registrar pago</button></div>':'')
       +'<div style="background:var(--surface2);border-radius:var(--rs);padding:14px;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center">'
       +'<div><div style="font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:1px">Total comprado</div><div style="font-family:Inter,sans-serif;font-size:22px;font-weight:900;color:var(--accent)">$'+total.toFixed(0)+'</div></div>'
@@ -11668,11 +11742,11 @@ function renderProvs(){
   el.innerHTML='<div class="card"><div style="padding:0">'+provs.map(pv=>{
     const comps=S.compras.filter(c=>c.provId===pv.id);
     const tot=comps.reduce((s,c)=>s+c.total,0);
-    const _deu=_provDeuda(pv.id);
+    const _sx=_provSaldoTxt(_provSaldo(pv.id));
     const init=pv.name.split(' ').map(w=>w[0]).join('').substring(0,2).toUpperCase();
     return '<div class="list-item" style="position:relative" data-action="openProv" data-id="'+pv.id+'">'
       +'<div style="width:44px;height:44px;border-radius:12px;background:'+pv.color+'22;color:'+pv.color+';display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;flex-shrink:0;font-family:Inter,sans-serif">'+init+'</div>'
-      +'<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+pv.name+'</div><div style="font-size:14px;color:var(--text3)">'+(pv.phone||'')+' '+(pv.days?'- '+pv.days:'')+'</div>'+(_deu>0?'<div style="font-size:13px;font-weight:800;color:#c2410c;margin-top:2px">⚠️ Le debés '+fmtPesos(_deu)+'</div>':'')+'</div>'
+      +'<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+pv.name+'</div><div style="font-size:14px;color:var(--text3)">'+(pv.phone||'')+' '+(pv.days?'- '+pv.days:'')+'</div>'+(_sx?'<div style="font-size:13px;font-weight:800;color:'+_sx.c+';margin-top:2px">'+_sx.t+'</div>':'')+'</div>'
       +'<div style="text-align:right;flex-shrink:0"><div style="font-family:Inter,sans-serif;font-weight:700;color:var(--accent);font-size:14px">$'+tot.toFixed(0)+'</div><div style="font-size:13px;color:var(--text3)">'+comps.length+' compras</div></div>'
       +'<button data-epid="'+pv.id+'" onclick="event.stopPropagation();openProv(this.dataset.epid)" style="margin-left:8px;background:var(--surface2);border:none;border-radius:8px;padding:6px 8px;font-size:16px;cursor:pointer;flex-shrink:0">✏️</button>'
       +'<button data-dpid="'+pv.id+'" onclick="event.stopPropagation();deleteProv(this.dataset.dpid)" style="margin-left:8px;background:rgba(220,38,38,.1);border:none;border-radius:8px;padding:6px 8px;color:var(--accent3);font-size:16px;cursor:pointer;flex-shrink:0">🗑️</button>'
@@ -11727,6 +11801,7 @@ function openComp(id) {
     { const _pi = document.getElementById('nc-pagado');
       window._ncPagoManual = (c.pagado != null && Math.abs((+c.pagado || 0) - (+c.total || 0)) > 0.5);
       window._ncPagoDef = (c.pagado == null || (+c.pagado || 0) >= (+c.total || 0) - 0.5);
+      setTimeout(function(){ try{ ncProvSaldoAviso(); }catch(e){} }, 0);
       if(_pi) _pi.value = window._ncPagoManual ? c.pagado : ''; }
     // Si la compra ya tiene una foto de factura subida, mostrarla — antes al
     // reabrir una compra existente la foto quedaba invisible, como si no
@@ -11878,7 +11953,7 @@ async function saveComp(){
   }
 }
 
-function confirmComp(id){if(!confirm('Confirmar esta compra? Se va a actualizar el stock.'))return;const comp=S.compras.find(x=>x.id===id);if(!comp||!comp.draft)return;comp.draft=false;comp.items.forEach(item=>{if(!item.prodId)return;const p=S.products.find(x=>x.id===item.prodId);if(p&&item.cost>0)p.cost=item.cost;});try{recalcAllStocks();recalcClientCredits();}catch(e){} try{_markDirty('compras',comp.id);}catch(e){} renderComps();renderProds();renderProvs();updDash();save(['compras','products','nComp']);toast('Compra confirmada - Stock actualizado');}
+function confirmComp(id){if(!confirm('Confirmar esta compra? Se va a actualizar el stock.'))return;const comp=S.compras.find(x=>x.id===id);if(!comp||!comp.draft)return;comp.draft=false;try{_provNormalizar(comp.provId);}catch(e){}comp.items.forEach(item=>{if(!item.prodId)return;const p=S.products.find(x=>x.id===item.prodId);if(p&&item.cost>0)p.cost=item.cost;});try{recalcAllStocks();recalcClientCredits();}catch(e){} try{_markDirty('compras',comp.id);}catch(e){} renderComps();renderProds();renderProvs();updDash();save(['compras','products','nComp']);toast('Compra confirmada - Stock actualizado');}
 function renderComps(){
   const el=document.getElementById('comp-hist');
   if(!S.compras.length){el.innerHTML='<div class="empty"><div class="ei">&#128717;</div><h3>Sin compras</h3><p>Toca + para registrar</p></div>';return;}
@@ -15277,6 +15352,7 @@ function renderListaCompras() {
       + '<button onclick="listaConfirmarCompra(\''+pvId+'\')" style="background:rgba(255,255,255,.25);border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;flex-shrink:0">\u2713 Comprar</button>'
       + '<button onclick="listaOcultarProv(\''+pvId+'\')" style="background:rgba(255,255,255,.15);border:none;color:rgba(255,255,255,.7);border-radius:8px;padding:6px 8px;font-size:11px;cursor:pointer;flex-shrink:0">'+items.length+' prod.</button>'
       + '</div>'
+      + (function(){ const sx = _provSaldoTxt(_provSaldo(pvId)); return sx ? '<div style="padding:7px 14px;background:'+sx.bg+';color:'+sx.c+';font-size:13.5px;font-weight:800;border-bottom:1px solid '+sx.bd+'">'+sx.t+'</div>' : ''; })()
       + '<div style="display:flex;align-items:center;gap:8px;padding:6px 10px">'
       + '<button onclick="listaTogglePleg(\''+pvId+'\')" aria-label="' + (pleg ? 'Desplegar' : 'Plegar') + '" style="flex:1;min-width:0;height:44px;display:flex;align-items:center;gap:8px;background:none;border:none;padding:0;text-align:left;font-size:13.5px;font-weight:700;color:var(--text2);cursor:pointer">'
       + '<span style="display:inline-block;font-size:16px;transition:transform .15s;transform:' + (pleg ? 'rotate(-90deg)' : 'rotate(0deg)') + '">\u25be</span>'
