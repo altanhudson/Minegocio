@@ -4492,6 +4492,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.56', f:'06/12/2026', t:[
+    'Arreglo: el "Stock actual" que ponías en la ficha del producto se perdía en el siguiente recálculo y volvía a 0. Ahora se guarda como un ajuste de stock y queda fijo.',
+    'Tienda: la descripción de los productos se ve más grande (y hasta 3 renglones).'
+  ]},
   {v:'4.22.55', f:'04/12/2026', t:[
     'Compras: al elegir el proveedor te avisa si le debés o si tenés saldo a favor. En el resumen está el botón "Pagar también la deuda".',
     'Saldo a favor: si pagás de más (en la compra o en "Registrar pago"), primero salda las compras viejas y lo que sobra queda a favor. En la próxima compra se descuenta solo de "Pagaste".',
@@ -6648,6 +6652,9 @@ function fixVisibleSince() {
 }
 function saveProd() {
   try {
+  // 4.22.56: stock antes de guardar, para registrar un ajuste si se cambió "Stock actual"
+  const _stkPrev = S.editId ? (Number((S.products.find(function(x){ return x.id === S.editId; }) || {}).stock) || 0) : 0;
+  const _stkCampo = (document.getElementById('p-stock') || {}).value;
   const name = document.getElementById('p-name').value.trim();
   if(!name) { toast('Ingresa el nombre'); return; }
   const prod = {
@@ -6744,6 +6751,19 @@ function saveProd() {
     const i=S.products.findIndex(p=>p.id===S.editId); S.products[i]=prod;
   } else { _ofeAlGuardar(prod, null, newPrice); S.products.push(prod); }
   try{ _markDirty('products', prod.id); }catch(e){}
+  // 4.22.56: el stock se recalcula con compras, ventas y ajustes; si solo se guardaba el número del campo,
+  // en el próximo recálculo volvía al valor anterior (o 0). Ahora se registra un ajuste de stock.
+  try {
+    const _stkNuevo = parseInt(_stkCampo);
+    if(!(prod.variantes && prod.variantes.length) && String(_stkCampo || '').trim() !== '' && !isNaN(_stkNuevo) && _stkNuevo !== _stkPrev) {
+      if(!S.ajustes) S.ajustes = [];
+      const _aj = { id:'AJU-'+Date.now(), date: localDateStr(), ts: Date.now(), items: [{ prodId: prod.id, name: prod.name, stockAnterior: _stkPrev, stockNuevo: _stkNuevo, diff: _stkNuevo - _stkPrev }], tipo:'ajuste', origen:'ficha' };
+      S.ajustes.push(_aj);
+      try{ _markDirty('ajustes', _aj.id); }catch(e){}
+      try{ recalcAllStocks(); }catch(e){}
+      try{ save(['ajustes']); }catch(e){}
+    }
+  } catch(e) {}
   // Cerrar modal primero
   const mprod = document.getElementById('mprod');
   if(mprod){ mprod.classList.remove('open'); mprod.style.display='none'; }
@@ -15923,7 +15943,7 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
 .tn-pp small{font-size:12px;color:var(--tn-gris);font-weight:700}
 .tn-pm{font-size:12.5px;color:var(--tn-verde);font-weight:800;margin-top:1px}
 .tn-pm .pmv{font-size:18px;font-weight:900}
-.tn-pd{font-size:11.5px;color:#64748b;margin-top:3px;line-height:1.35;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.tn-pd{font-size:13px;color:#64748b;margin-top:4px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .tn-combo{background:#f3e8ff;border:1.5px solid #c4b5fd;color:#5b21b6;border-radius:10px;padding:7px 10px;font-size:12.5px;font-weight:700;line-height:1.35;margin-top:8px}
 .tn-combo button{background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:800;margin-left:4px;cursor:pointer;font-family:inherit}
 .tn-combo .ok{color:#15803d}
