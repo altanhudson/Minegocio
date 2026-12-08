@@ -3581,7 +3581,7 @@ function _varSinStockLimpio(p, obj) {
   ((p && p.variantes) || []).forEach(function(v){ if(obj && obj[v]) o[v] = true; });
   return o;
 }
-const _CAT_CAMPOS = ['id','name','price','image','category','oferta','ofertaDesde','wholesalePrice','wholesaleQty','grupoMay','bultoQty','variantes','fracMin','mitad','desc','emoji','sinStockManual','sinStockVariantes','createdAt','visibleSince'];
+const _CAT_CAMPOS = ['id','name','price','image','category','oferta','ofertaDesde','wholesalePrice','wholesaleQty','grupoMay','bultoQty','variantes','fracMin','mitad','desc','emoji','sinStockManual','sinStockVariantes','createdAt','visibleSince','volvioDesde'];
 function _armarCatalogo() {
   const prods = (S.products || []).filter(function(p){ return p && p.visible !== false && p.price > 0 && p.name && p.name.trim() && !(window.ejEsId && window.ejEsId('products', p.id)); }).map(function(p){
     const o = {};
@@ -4198,7 +4198,7 @@ async function relConfirmarProducto() {
     const prod = { id: id, name: nombre, emoji: '⚡', category: 'Oferta relámpago', price: precio, wholesalePrice: 0, wholesaleQty: 0, bultoQty: 0,
       cost: parseFloat(n.costo) || 0, stock: 0, minStock: 0, desc: '', visible: false, mostrarStock: false, ocultarStock: false, visibleSince: null,
       oferta: false, ofertaDesde: null, soloFlyer: false, enFlyer: false, sinStockManual: false, marca: '', fracMin: 1, barcode: null, grupoMay: '',
-      variantes: [], suppliers: n.prov ? [n.prov] : [], image: url, sku: 'P' + Date.now(), createdAt: Date.now(), relampago: true };
+      variantes: [], suppliers: n.prov ? [n.prov] : [], image: url, sku: 'P' + Date.now(), createdAt: Date.now(), relampago: true, nuncaEnTienda: true };
     S.products.push(prod);
     try { _markDirty('products', id); } catch(e) {}
     try { save(['products', 'nProd']); } catch(e) {}
@@ -4492,6 +4492,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.57', f:'08/12/2026', t:[
+    'Tienda: cuando un producto vuelve a estar En venta después de 3 días o más (oculto o sin stock), aparece con la etiqueta "VOLVIÓ" durante 7 días, en "Agregados recientemente" y en su categoría. Si lo sacás y lo ponés en el mismo día, no se marca.',
+    'Precios: si cambiás un precio varias veces dentro de 2 horas, cuenta como un solo cambio. Si te equivocaste y lo volvés al precio de antes, en la tienda no aparece "subió" ni "bajó".',
+    'Lista de compras → Notas anteriores: la ✕ de arriba y el botón "Cerrar" quedan siempre a la vista (también cerrás tocando afuera).'
+  ]},
   {v:'4.22.56', f:'06/12/2026', t:[
     'Arreglo: el "Stock actual" que ponías en la ficha del producto se perdía en el siguiente recálculo y volvía a 0. Ahora se guarda como un ajuste de stock y queda fijo.',
     'Tienda: la descripción de los productos se ve más grande (y hasta 3 renglones).'
@@ -6703,8 +6708,13 @@ function saveProd() {
     suppliers: [...(pSelectedSuppliers||[])],
     image: S.photo||null,
     sku: S.editId ? (S.products.find(p=>p.id===S.editId)||{}).sku : 'P'+Date.now(),
-    createdAt: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).createdAt || null) : Date.now()
+    createdAt: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).createdAt || null) : Date.now(),
+    // 4.22.57: "VOLVIÓ" en la tienda
+    fueraDesde: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).fueraDesde || null) : null,
+    volvioDesde: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).volvioDesde || null) : null,
+    nuncaEnTienda: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).nuncaEnTienda || null) : (document.getElementById('p-vis').checked ? null : true)
   };
+  if(S.editId) { const _o = S.products.find(p=>p.id===S.editId); if(_o) _tdaMarcaVuelta(prod, _tdaEstado(_o), _o.visibleSince); }
   // Subir foto a Storage si hay foto nueva
   if(S.photoFile && window._fbUploadPhoto) {
     const prodId = prod.id;
@@ -6740,9 +6750,7 @@ function saveProd() {
       // saco de oferta desde Editar: el precio vuelve al normal y se borra la rebaja del historial (no figura "subio")
       prod.priceHistory = _ofeQuitarReg(prevProd.priceHistory, _or.normal, prevProd.ofertaDesde);
     } else if(prevProd && prevProd.price > 0 && prevProd.price !== newPrice) {
-      if(!prod.priceHistory) prod.priceHistory = prevProd.priceHistory||[];
-      prod.priceHistory.push({price: prevProd.price, date: new Date().toISOString()});
-      if(prod.priceHistory.length > 10) prod.priceHistory = prod.priceHistory.slice(-10);
+      prod.priceHistory = _precioHist(prevProd.priceHistory, prevProd.price, newPrice);   // 4.22.57
     } else if(prevProd) {
       prod.priceHistory = prevProd.priceHistory||[];
     }
@@ -6834,7 +6842,7 @@ function applyMarcaUpdate(marca, prodIds) {
   prodIds.forEach(id => {
     const p = S.products.find(x => x.id === id);
     if(!p) return;
-    if(min > 0) { if(!p.priceHistory) p.priceHistory=[]; if(p.price>0&&p.price!==min) p.priceHistory.push({price:p.price,date:new Date().toISOString()}); p.price = min; }
+    if(min > 0) { p.priceHistory = _precioHist(p.priceHistory, p.price, min); p.price = min; }
     if(may > 0) p.wholesalePrice = may;
     if(cos > 0) p.cost = cos;
     try{ _markDirty('products', id); }catch(e){}
@@ -6895,7 +6903,7 @@ function prodBulkTog(field) {
   let omitidos = 0;
   const _snaps = [];   // 4.22.11
   prods.forEach(p=>{
-    if(field==='visible') p.visible=allOn?false:true;
+    if(field==='visible') { const _an = _tdaEstado(p), _vs = p.visibleSince; p.visible=allOn?false:true; _tdaMarcaVuelta(p, _an, _vs); }
     else if(field==='oferta' && !allOn && p.sinStockManual) { omitidos++; return; }
     else if(field==='oferta') { if(allOn) { if(p.oferta) { const sn = _ofeQuitar(p); if(sn.restauro) _snaps.push(sn); } } else if(!p.oferta) _ofeActivar(p); }
     else p[field]=!allOn;
@@ -7178,6 +7186,29 @@ function _qeCamposHtml(p) {
     + '<div style="display:flex;gap:6px"><button class="btn btn-primary btn-sm" style="flex:1;font-size:12px" data-action="saveQE" data-id="'+pid+'">Guardar</button><button class="btn btn-ghost btn-sm" style="font-size:12px" data-action="togQE" data-id="'+pid+'">✕</button></div>';
 }
 // 4.22.51: estado del producto en la tienda (un solo botón con 3 estados)
+// 4.22.57: "VOLVIÓ" en la tienda. fueraDesde = cuándo dejó de estar En venta (oculto o no disponible);
+// volvioDesde = cuándo volvió a En venta, solo si estuvo fuera 3 días o más. Se muestra 7 días.
+// nuncaEnTienda = producto creado sin publicar: la primera vez que se publica es "NUEVO", no "VOLVIÓ".
+const _VUELTA_MIN = 3 * 24 * 3600000, _VUELTA_VER = 7 * 24 * 3600000;
+function _tdaMarcaVuelta(p, antes, visPrev) {
+  if(!p) return;
+  const ahora = _tdaEstado(p);
+  if(antes === ahora) return;
+  const now = Date.now(), iso = new Date(now).toISOString();
+  if(ahora !== 'venta') { if(!p.fueraDesde && !p.nuncaEnTienda) p.fueraDesde = iso; return; }
+  if(p.nuncaEnTienda || (!p.fueraDesde && p.relampago)) { p.nuncaEnTienda = null; p.fueraDesde = null; p.visibleSince = iso; return; }
+  if(p.fueraDesde) {
+    if(now - new Date(p.fueraDesde).getTime() >= _VUELTA_MIN) p.volvioDesde = iso;
+    p.fueraDesde = null;
+    p.visibleSince = visPrev || null;   // al volver no figura como "NUEVO"
+    return;
+  }
+  // estaba fuera desde antes de esta versión (no se sabe desde cuándo)
+  const cre = +p.createdAt || 0;
+  if(antes === 'oculto' && cre && (now - cre) < _VUELTA_MIN) p.visibleSince = iso;
+  else { p.volvioDesde = iso; p.visibleSince = visPrev || null; }
+}
+function _tnVolvio(p) { return !!(p && p.volvioDesde && (Date.now() - new Date(p.volvioDesde).getTime()) <= _VUELTA_VER); }
 function _tdaEstado(p) {
   if(!p || p.visible === false) return 'oculto';
   if(p.sinStockManual) return 'nodisp';
@@ -7218,6 +7249,7 @@ function tdaEstSet(id, est) {
   const p = S.products.find(x=>x.id===id);
   _fCerrarOv();
   if(!p || _tdaEstado(p) === est) return;
+  const _antes = _tdaEstado(p), _vsPrev = p.visibleSince;   // 4.22.57
   let msg = '';
   if(est === 'venta') { p.visible = true; p.sinStockManual = false; msg = 'En venta en la tienda'; }
   else if(est === 'nodisp') {
@@ -7225,6 +7257,7 @@ function tdaEstSet(id, est) {
     if(p.oferta) { const sn = _ofeQuitar(p); msg += ' · se sacó de oferta' + (sn && sn.rp ? ' y volvió a ' + fmtPesos(p.price) : ''); }
   }
   else { p.visible = false; p.sinStockManual = false; msg = 'Oculto: ya no aparece en la tienda'; }
+  _tdaMarcaVuelta(p, _antes, _vsPrev);
   try{ _markDirty('products', p.id); }catch(e){}
   save(['products']);
   renderProds(document.getElementById('prod-search').value);
@@ -7411,7 +7444,9 @@ async function borrarFacturasDelMes() {
 function toggleSinStockManual(id) {
   const p = S.products.find(x=>x.id===id);
   if(!p) return;
+  const _antes = _tdaEstado(p), _vsPrev = p.visibleSince;   // 4.22.57
   p.sinStockManual = !p.sinStockManual;
+  _tdaMarcaVuelta(p, _antes, _vsPrev);
   // 4.22.3: un producto sin stock no puede estar en oferta
   const _eraOferta = !!p.oferta;
   let _snapSS = null;   // 4.22.11: al sacarlo de oferta tambien vuelve el precio normal
@@ -7424,7 +7459,9 @@ function toggleSinStockManual(id) {
 function togVis(id) {
   const p = S.products.find(x=>x.id===id);
   if(!p) return;
+  const _antes = _tdaEstado(p), _vsPrev = p.visibleSince;   // 4.22.57
   p.visible = p.visible===false ? true : false;
+  _tdaMarcaVuelta(p, _antes, _vsPrev);
   try{ _markDirty('products', p.id); }catch(e){}
   save(['products']);
   renderProds(document.getElementById('prod-search').value);
@@ -7441,6 +7478,21 @@ function _ofeHistPrev(p) {
   return +last.price;
 }
 // Saca del historial los registros que dejo la rebaja de la oferta (asi no aparece "subio")
+// 4.22.57: cambios de precio dentro de 2 horas cuentan como uno solo, comparado con el precio de antes.
+// Si se vuelve al precio anterior, no queda ningún "subió/bajó" a la vista.
+function _precioHist(hist, viejo, nuevo) {
+  const h = (hist || []).slice();
+  viejo = +viejo || 0; nuevo = +nuevo || 0;
+  if(!(viejo > 0) || viejo === nuevo) return h;
+  const now = new Date().toISOString(), last = h[h.length - 1];
+  if(last && (Date.now() - new Date(last.date).getTime()) < 2 * 3600000) {
+    if(+last.price === nuevo) h.pop();
+    else h[h.length - 1] = { price: last.price, date: now };
+    return h;
+  }
+  h.push({ price: viejo, date: now });
+  return h.slice(-10);
+}
 function _ofeQuitarReg(hist, normal, desde) {
   const h = (hist || []).slice();
   let corte = desde ? new Date(desde).getTime() - 48 * 3600000 : NaN;
@@ -8224,11 +8276,7 @@ function renderIItem(idx, item) {
 // Si el producto no tenia precio, se guarda solo. Si tenia, se pregunta (solo esta factura / ficha).
 function _precioAFicha(p, newPrice) {
   const old = +p.price || 0;
-  if(old > 0 && old !== newPrice) {
-    if(!p.priceHistory) p.priceHistory = [];
-    p.priceHistory.push({price: old, date: new Date().toISOString()});
-    if(p.priceHistory.length > 10) p.priceHistory = p.priceHistory.slice(-10);
-  }
+  if(old > 0 && old !== newPrice) p.priceHistory = _precioHist(p.priceHistory, old, newPrice);   // 4.22.57
   p.price = newPrice;
   try{ _markDirty('products', p.id); }catch(e){}
   save(['products']);
@@ -14940,6 +14988,9 @@ function listaNotasHistAbrir() {
     document.body.appendChild(ov);
   }
   ov.style.display = 'flex';
+  // 4.22.57: tocar el fondo oscuro cierra; se conserva la posición de la lista al quitar una nota
+  ov.onclick = function(e){ if(e.target === ov) ov.style.display = 'none'; };
+  const _sc = (document.getElementById('lista-hist-cuerpo') || {}).scrollTop || 0;
   const a = _lcHistLeer();
   const z = function(n){ return String(n).padStart(2,'0'); };
   const cuerpo = a.length ? a.map(function(x, i){
@@ -14956,11 +15007,17 @@ function listaNotasHistAbrir() {
       + '<button onclick="listaNotasHistQuitar(' + i + ')" style="background:none;border:1px solid var(--border);border-radius:8px;padding:9px 12px;font-size:13px;color:var(--text3);cursor:pointer">\u2715</button>'
       + '</div></div>';
   }).join('') : '<div style="text-align:center;color:var(--text3);padding:20px 0">No hay notas anteriores guardadas.</div>';
-  ov.innerHTML = '<div style="background:var(--surface);border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:85vh;overflow-y:auto;padding:20px 16px 24px">'
-    + '<div style="font-size:17px;font-weight:800;margin-bottom:4px">\ud83d\udd58 Notas anteriores</div>'
-    + '<div style="font-size:12.5px;color:var(--text3);line-height:1.4;margin-bottom:14px">Las versiones que se borraron o cambiaron en los últimos 30 días. Se guardan solo en este celular.</div>'
-    + cuerpo
-    + '<button onclick="document.getElementById(\'lista-hist-overlay\').style.display=\'none\'" style="width:100%;background:none;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:15px;color:var(--text2);cursor:pointer">Cerrar</button></div>';
+  const _cerrar = 'document.getElementById(\'lista-hist-overlay\').style.display=\'none\'';
+  // 4.22.57: título con ✕ arriba y "Cerrar" abajo quedan fijos; solo se mueve la lista del medio
+  ov.innerHTML = '<div style="background:var(--surface);border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:85vh;display:flex;flex-direction:column;overflow:hidden">'
+    + '<div style="flex:0 0 auto;padding:16px 16px 10px;border-bottom:1px solid var(--border)">'
+    + '<div style="display:flex;align-items:center;gap:10px"><div style="flex:1;font-size:17px;font-weight:800">\ud83d\udd58 Notas anteriores</div>'
+    + '<button onclick="' + _cerrar + '" aria-label="Cerrar" style="flex:0 0 40px;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:18px;font-weight:800;color:var(--text2);cursor:pointer">\u2715</button></div>'
+    + '<div style="font-size:12.5px;color:var(--text3);line-height:1.4;margin-top:4px">Las versiones que se borraron o cambiaron en los últimos 30 días. Se guardan solo en este celular.</div></div>'
+    + '<div id="lista-hist-cuerpo" style="flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px 2px">' + cuerpo + '</div>'
+    + '<div style="flex:0 0 auto;padding:10px 16px 16px;border-top:1px solid var(--border)">'
+    + '<button onclick="' + _cerrar + '" style="width:100%;background:none;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:15px;color:var(--text2);cursor:pointer">Cerrar</button></div></div>';
+  if(_sc) { const _c = document.getElementById('lista-hist-cuerpo'); if(_c) _c.scrollTop = _sc; }
 }
 function listaNotasHistCopiar(i) {
   const x = _lcHistLeer()[i]; if(!x) return;
@@ -15894,7 +15951,7 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
 .tn-mini .pr{font-size:12.5px;font-weight:900;margin-top:2px;line-height:1.1}
 .tn-mini .pr s{display:block;font-size:9.5px;font-weight:600;color:#9aa3b2;line-height:1.1}
 .tn-mini .tag{position:absolute;top:3px;left:3px;font-size:8.5px;font-weight:900;border-radius:5px;padding:1px 4px;color:#fff}
-.tn-mini .tag.sube{background:var(--tn-rojo)}.tn-mini .tag.baja{background:var(--tn-verde)}.tn-mini .tag.nuevo{background:var(--tn-azul)}
+.tn-mini .tag.sube{background:var(--tn-rojo)}.tn-mini .tag.baja{background:var(--tn-verde)}.tn-mini .tag.nuevo{background:var(--tn-azul)}.tn-mini .tag.volvio{background:#7c3aed}
 .tn-carr.tn-carr-mini{gap:8px}
 .tn-cats{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .tn-cat{background:#fff;border-radius:16px;padding:8px;border:1.5px solid var(--tn-borde);box-shadow:0 2px 10px rgba(18,58,122,.06);text-align:left;cursor:pointer;font-family:inherit;color:var(--tn-txt)}
@@ -15947,6 +16004,7 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
 .tn-combo{background:#f3e8ff;border:1.5px solid #c4b5fd;color:#5b21b6;border-radius:10px;padding:7px 10px;font-size:12.5px;font-weight:700;line-height:1.35;margin-top:8px}
 .tn-combo button{background:#7c3aed;color:#fff;border:0;border-radius:8px;padding:4px 9px;font-size:12px;font-weight:800;margin-left:4px;cursor:pointer;font-family:inherit}
 .tn-combo .ok{color:#15803d}
+.tn-volb{display:inline-block;background:#7c3aed;color:#fff;font-size:10px;font-weight:900;border-radius:6px;padding:1px 6px;margin-left:5px;vertical-align:middle}
 .tn-ofb{display:inline-block;background:var(--tn-rojo);color:#fff;font-size:10px;font-weight:900;border-radius:6px;padding:1px 6px;margin-left:5px;vertical-align:middle}
 .tn-rib{position:absolute;top:34px;left:-30px;width:160px;transform:rotate(-30deg);background:#dc2626;color:#fff;text-align:center;font-weight:900;font-size:11px;padding:3px 0;z-index:2;pointer-events:none}
 .tn-st.on{border-color:var(--tn-verde)}
@@ -17606,11 +17664,13 @@ function _tnInicioHtml(todos) {
   // Agregados recientemente (chico)
   const semana = 7 * 24 * 3600 * 1000;
   const fechaDe = function(p){ return Math.max(p.createdAt || 0, p.visibleSince ? new Date(p.visibleSince).getTime() : 0); };
-  const nuevos = todos.filter(function(p){ const f = fechaDe(p); return f && (ahora - f) <= semana; }).sort(function(a, b){ return fechaDe(b) - fechaDe(a); });
+  // 4.22.57: tambien los que VOLVIERON (7 dias)
+  const fechaCar = function(p){ return Math.max(fechaDe(p), _tnVolvio(p) ? new Date(p.volvioDesde).getTime() : 0); };
+  const nuevos = todos.filter(function(p){ const f = fechaDe(p); return (f && (ahora - f) <= semana) || _tnVolvio(p); }).sort(function(a, b){ return fechaCar(b) - fechaCar(a); });
   if(nuevos.length) {
     h += '<div class="tn-sec" style="padding-bottom:0"><div class="tn-sech" style="margin-bottom:7px"><h2 style="font-size:15px">🆕 Agregados recientemente</h2></div></div><div class="tn-carr tn-carr-mini">';
     nuevos.forEach(function(p){
-      h += '<div class="tn-mini" onclick="tiendaIrAProducto(\'' + p.id + '\')"><span class="tag nuevo">NUEVO</span>' + _tnImg(p)
+      h += '<div class="tn-mini" onclick="tiendaIrAProducto(\'' + p.id + '\')">' + (_tnVolvio(p) ? '<span class="tag volvio">VOLVIÓ</span>' : '<span class="tag nuevo">NUEVO</span>') + _tnImg(p)
         + '<div class="n">' + _tnEsc(p.name) + '</div><div class="pr" style="color:var(--tn-azul)">' + fmtPesos(p.price) + '</div></div>';
     });
     h += '</div>';
@@ -17713,7 +17773,7 @@ function tiendaProdCardNueva(p) {
   }
   return '<div class="tn-pc' + (qty > 0 ? ' sel' : '') + '" data-prod-id="' + p.id + '">'
     + (sinStock ? '<div class="tn-rib">' + (p.relAgotado ? 'AGOTADO' : 'SIN STOCK') + '</div>' : '')
-    + '<div class="tn-pt">' + img + '<div class="tn-pi"><div class="tn-pn">' + _tnEsc(p.name) + (p.oferta ? '<span class="tn-ofb">OFERTA</span>' : '') + '</div>'
+    + '<div class="tn-pt">' + img + '<div class="tn-pi"><div class="tn-pn">' + _tnEsc(p.name) + (p.oferta ? '<span class="tn-ofb">OFERTA</span>' : '') + (!sinStock && _tnVolvio(p) ? '<span class="tn-volb">VOLVIÓ</span>' : '') + '</div>'
     + '<div class="tn-pb">' + sub + '</div>' + stk + precio + mayor + descHtml + '</div></div>' + comboHtml + ctrl + '</div>';
 }
 function tiendaDecBulto(id) {
@@ -19693,7 +19753,7 @@ function cfgSecAbrir(k) {
         for(k in u.cambios) antes[k] = p[k];
         antes.priceHistory = (p.priceHistory || []).slice();
         if(u.cambios.price !== undefined && p.price > 0 && p.price !== u.cambios.price) {
-          p.priceHistory = (p.priceHistory || []).concat([{price: p.price, date: new Date().toISOString()}]).slice(-10);
+          p.priceHistory = _precioHist(p.priceHistory, p.price, u.cambios.price);   // 4.22.57
         }
         for(k in u.cambios) p[k] = u.cambios[k];
         snap.mod.push({id: p.id, antes: antes});
