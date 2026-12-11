@@ -3054,7 +3054,7 @@ function _reconstruirListaCompras() {
       const _nPrev = (S.listaCompras && S.listaCompras.notas) ? Object.assign({}, S.listaCompras.notas) : null;
       S.listaCompras = {
         notas: lcDoc.notas||{}, estados: lcDoc.estados||{},
-        cantidades: lcDoc.cantidades||{}, orden: lcDoc.orden||{},
+        cantidades: lcDoc.cantidades||{}, orden: lcDoc.orden||{}, papelera: lcDoc.papelera||{},
         ocultos: lcDoc.ocultos||[], updatedAt: lcDoc.updatedAt
       };
       window._lcUltimo = _lcCopia(lcDoc);   // 4.9.1: punto de partida para saber qué cambió
@@ -3072,11 +3072,32 @@ function _reconstruirListaCompras() {
 // que el otro había cargado. Ahora cada nota, tilde, cantidad y orden guarda la
 // hora de su último cambio (doc.ts) y al subir o bajar se combinan uno por uno:
 // gana el cambio más nuevo. Lo que no tiene hora (datos de antes) no se pierde.
-const _LC_SECC = [['notas','n'],['estados','e'],['cantidades','c'],['orden','o']];
+// 4.22.58: 'papelera' = copias de notas borradas o vaciadas, en la nube (se ven en los dos celulares)
+const _LC_SECC = [['notas','n'],['estados','e'],['cantidades','c'],['orden','o'],['papelera','p']];
+function _lcMotivo(o) {
+  const m = { 'nota-borrar':'La borraste con el botón Borrar', 'compra-lista-borra-nota':'Se borró al confirmar una compra (casilla tildada)',
+    'nota-escrita':'La vaciaste o acortaste al escribir', 'nota-anotar':'La vaciaste o acortaste al escribir', 'nota':'La vaciaste o acortaste al escribir' };
+  return m[o] || ('Se borró (' + (o || 'otro') + ')');
+}
+// Todas las notas anteriores: las de este celular + las de la nube (sin repetir), más nuevas primero
+function _lcHistTodas() {
+  const out = [], vis = {}, lim = Date.now() - 30 * 86400000;
+  const pap = (S.listaCompras && S.listaCompras.papelera) || {};
+  Object.keys(pap).forEach(function(k){
+    const x = pap[k]; if(!x || !x.t || !(x.ts > lim)) return;
+    vis[x.pv + '\u0001' + x.t] = 1;
+    out.push({ pv:x.pv, t:x.t, ts:x.ts, m:x.m || '', k:k });
+  });
+  _lcHistLeer().forEach(function(x){
+    if(!x || !x.t || vis[x.pv + '\u0001' + x.t]) return;
+    out.push({ pv:x.pv, t:x.t, ts:x.ts, m:x.m || '', loc:true });
+  });
+  return out.sort(function(a, b){ return b.ts - a.ts; });
+}
 const _LC_TOMBA_DIAS = 45;   // borrados más viejos que esto ya no hace falta recordarlos
 function _lcCopia(d) {
   d = d || {};
-  return JSON.parse(JSON.stringify({ notas:d.notas||{}, estados:d.estados||{}, cantidades:d.cantidades||{}, orden:d.orden||{}, ocultos:d.ocultos||[] }));
+  return JSON.parse(JSON.stringify({ notas:d.notas||{}, estados:d.estados||{}, cantidades:d.cantidades||{}, orden:d.orden||{}, papelera:d.papelera||{}, ocultos:d.ocultos||[] }));
 }
 // Marca con la hora actual lo que cambió desde la última vez
 function _lcSellar(doc) {
@@ -4492,6 +4513,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.58', f:'11/12/2026', t:[
+    'Arreglo: guardar o editar una compra borraba la nota de ese proveedor en la lista de compras. Ya no: la nota solo se borra con el botón "Borrar" o con la casilla "Borrar también la nota".',
+    'Notas anteriores: cada nota borrada o vaciada se guarda también en la nube, así la podés recuperar desde cualquiera de los dos celulares.'
+  ]},
   {v:'4.22.57', f:'08/12/2026', t:[
     'Tienda: cuando un producto vuelve a estar En venta después de 3 días o más (oculto o sin stock), aparece con la etiqueta "VOLVIÓ" durante 7 días, en "Agregados recientemente" y en su categoría. Si lo sacás y lo ponés en el mismo día, no se marca.',
     'Precios: si cambiás un precio varias veces dentro de 2 horas, cuenta como un solo cambio. Si te equivocaste y lo volvés al precio de antes, en la tienda no aparece "subió" ni "bajó".',
@@ -9189,10 +9214,8 @@ async function ncSaveComp() {
   toast('Compra guardada ✓');
   save(['compras','products','nComp']);
   try{ _subirFacturaSiHay(window._facturaFotoNC, provId, compId, 'nc'); }catch(e){}
-  if(S.listaCompras && S.listaCompras.notas && S.listaCompras.notas[provId]) {
-    delete S.listaCompras.notas[provId];
-    try{ _listaCompraGuardar([['notas', provId]], 'compra-borra-nota'); }catch(e){}
-  }
+  // 4.22.58: guardar una compra (nueva o editada) NUNCA borra la nota del proveedor.
+  // Una nota solo se borra con el botón Borrar o con la casilla del resumen de la lista de compras.
 }
 
 function cartPlus(e, pid) {
@@ -14874,7 +14897,7 @@ function _listaCompraGuardar(tocados, origen) {
   let doc = S.listacompras.find(function(d){ return d && d.id==='main'; });
   if(!doc) {   // primera vez: se arma con lo que hay (sin hora, como antes)
     doc = { id:'main', notas:Object.assign({}, ui.notas||{}), estados:Object.assign({}, ui.estados||{}),
-      cantidades:Object.assign({}, ui.cantidades||{}), orden:Object.assign({}, ui.orden||{}), ocultos:(ui.ocultos||[]).slice() };
+      cantidades:Object.assign({}, ui.cantidades||{}), orden:Object.assign({}, ui.orden||{}), papelera:Object.assign({}, ui.papelera||{}), ocultos:(ui.ocultos||[]).slice() };
     S.listacompras.push(doc);
   }
   if(Array.isArray(tocados)) {
@@ -14888,6 +14911,33 @@ function _listaCompraGuardar(tocados, origen) {
         const viejas = Object.keys(Object.assign({}, un, dn)).filter(function(k){ return !tocN[k] && !tocN['*'] && (un[k] || '') !== (dn[k] || ''); });
         if(viejas.length) _lcLog({ e:'pantalla-vieja', o:origen || '', k:viejas.slice(0, 15), p:String((new Error()).stack || '').slice(0, 400) });
       }
+    } catch(e) {}
+    // 4.22.58: RED DE SEGURIDAD. Cualquier camino que borre o vacíe una nota pasa por acá:
+    // antes de guardar, el texto anterior se copia a la papelera de la nube (y a este celular).
+    try {
+      if(!ui.papelera || typeof ui.papelera !== 'object') ui.papelera = Object.assign({}, doc.papelera || {});
+      const prevN = (window._lcUltimo && window._lcUltimo.notas) || doc.notas || {}, un0 = ui.notas || {};
+      const ks = {};
+      tocados.forEach(function(t){ if(t && t[0] === 'notas') { if(t[1] === '*') Object.keys(Object.assign({}, prevN, un0)).forEach(function(k){ ks[k] = 1; }); else ks[t[1]] = 1; } });
+      const extra = [], pap = ui.papelera;
+      Object.keys(ks).forEach(function(pv){
+        const ant = String(prevN[pv] || ''); if(!ant.trim()) return;
+        const nue = String(Object.prototype.hasOwnProperty.call(un0, pv) ? (un0[pv] || '') : '');
+        if(nue.trim() && nue.trim().length >= ant.trim().length * 0.5) return;   // edición normal
+        try { _lcHistAnotar(pv, ant, _lcMotivo(origen)); } catch(e) {}
+        if(Object.keys(pap).some(function(k){ return pap[k] && pap[k].pv === pv && pap[k].t === ant; })) return;
+        const key = pv + '|' + Date.now() + Math.random().toString(36).slice(2, 6);
+        pap[key] = { pv: pv, t: ant, ts: Date.now(), m: _lcMotivo(origen) };
+        extra.push(['papelera', key]);
+        _lcLog({ e:'papelera', o:origen || '', k:[pv] });
+      });
+      // Limpieza: más de 30 días, o más de 60 copias
+      const lim = Date.now() - 30 * 86400000;
+      let ks2 = Object.keys(pap).filter(function(k){ return !pap[k] || !(pap[k].ts > lim); });
+      const vivas = Object.keys(pap).filter(function(k){ return ks2.indexOf(k) < 0; }).sort(function(a, b){ return pap[b].ts - pap[a].ts; });
+      if(vivas.length > 60) ks2 = ks2.concat(vivas.slice(60));
+      ks2.forEach(function(k){ delete pap[k]; extra.push(['papelera', k]); });
+      if(extra.length) tocados = tocados.concat(extra);
     } catch(e) {}
     const marc = [];
     tocados.forEach(function(t){
@@ -14908,7 +14958,7 @@ function _listaCompraGuardar(tocados, origen) {
       });
     });
     // La pantalla vuelve a mirar lo guardado (si estaba vieja, se corrige acá)
-    ['notas','estados','cantidades','orden'].forEach(function(s){ if(!doc[s] || typeof doc[s] !== 'object') doc[s] = {}; ui[s] = doc[s]; });
+    ['notas','estados','cantidades','orden','papelera'].forEach(function(s){ if(!doc[s] || typeof doc[s] !== 'object') doc[s] = {}; ui[s] = doc[s]; });
     if(!Array.isArray(doc.ocultos)) doc.ocultos = [];
     ui.ocultos = doc.ocultos;
     if(marc.some(function(m){ return m.indexOf('notas:') === 0 || m === 'oc'; }) || marc.length > 5) _lcLog({ e:'guardar', o:origen || '', k:marc.slice(0, 15), n:marc.length });
@@ -14991,7 +15041,7 @@ function listaNotasHistAbrir() {
   // 4.22.57: tocar el fondo oscuro cierra; se conserva la posición de la lista al quitar una nota
   ov.onclick = function(e){ if(e.target === ov) ov.style.display = 'none'; };
   const _sc = (document.getElementById('lista-hist-cuerpo') || {}).scrollTop || 0;
-  const a = _lcHistLeer();
+  const a = _lcHistTodas(); window._lcHistVista = a;   // 4.22.58: este celular + nube
   const z = function(n){ return String(n).padStart(2,'0'); };
   const cuerpo = a.length ? a.map(function(x, i){
     const pv = (S.proveedores || []).find(function(p){ return p.id === x.pv; });
@@ -15013,24 +15063,30 @@ function listaNotasHistAbrir() {
     + '<div style="flex:0 0 auto;padding:16px 16px 10px;border-bottom:1px solid var(--border)">'
     + '<div style="display:flex;align-items:center;gap:10px"><div style="flex:1;font-size:17px;font-weight:800">\ud83d\udd58 Notas anteriores</div>'
     + '<button onclick="' + _cerrar + '" aria-label="Cerrar" style="flex:0 0 40px;width:40px;height:40px;border-radius:50%;border:1px solid var(--border);background:var(--surface2);font-size:18px;font-weight:800;color:var(--text2);cursor:pointer">\u2715</button></div>'
-    + '<div style="font-size:12.5px;color:var(--text3);line-height:1.4;margin-top:4px">Las versiones que se borraron o cambiaron en los últimos 30 días. Se guardan solo en este celular.</div></div>'
+    + '<div style="font-size:12.5px;color:var(--text3);line-height:1.4;margin-top:4px">Las versiones que se borraron o cambiaron en los últimos 30 días. Las borradas se guardan también en la nube y se ven en los dos celulares.</div></div>'
     + '<div id="lista-hist-cuerpo" style="flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:12px 16px 2px">' + cuerpo + '</div>'
     + '<div style="flex:0 0 auto;padding:10px 16px 16px;border-top:1px solid var(--border)">'
     + '<button onclick="' + _cerrar + '" style="width:100%;background:none;border:1px solid var(--border);border-radius:12px;padding:12px;font-size:15px;color:var(--text2);cursor:pointer">Cerrar</button></div></div>';
   if(_sc) { const _c = document.getElementById('lista-hist-cuerpo'); if(_c) _c.scrollTop = _sc; }
 }
 function listaNotasHistCopiar(i) {
-  const x = _lcHistLeer()[i]; if(!x) return;
+  const x = (window._lcHistVista || [])[i]; if(!x) return;
   const ok = function(){ toast('✓ Nota copiada'); };
   try { navigator.clipboard.writeText(x.t).then(ok).catch(function(){ toast('No se pudo copiar'); }); } catch(e) { toast('No se pudo copiar'); }
 }
 function listaNotasHistQuitar(i) {
-  try { const a = _lcHistLeer(); a.splice(i, 1); localStorage.setItem('rev_notas_hist', JSON.stringify(a)); } catch(e) {}
+  const x = (window._lcHistVista || [])[i]; if(!x) return;
+  try { const a = _lcHistLeer().filter(function(y){ return !(y && y.pv === x.pv && y.t === x.t); }); localStorage.setItem('rev_notas_hist', JSON.stringify(a)); } catch(e) {}
+  try {
+    const pap = S.listaCompras && S.listaCompras.papelera;
+    if(pap) { const ks = Object.keys(pap).filter(function(k){ return pap[k] && pap[k].pv === x.pv && pap[k].t === x.t; });
+      if(ks.length) { ks.forEach(function(k){ delete pap[k]; }); _listaCompraGuardar(ks.map(function(k){ return ['papelera', k]; }), 'papelera-quitar'); } }
+  } catch(e) {}
   listaNotasHistAbrir();
   try { renderListaCompras(); } catch(e) {}
 }
 function listaNotasHistRestaurar(i) {
-  const x = _lcHistLeer()[i]; if(!x) return;
+  const x = (window._lcHistVista || [])[i]; if(!x) return;
   if(!S.listaCompras) S.listaCompras = {};
   if(!S.listaCompras.notas) S.listaCompras.notas = {};
   const actual = S.listaCompras.notas[x.pv] || '';
@@ -15062,8 +15118,7 @@ function listaDelProv(pvId) {
       if(S.listaCompras.estados) delete S.listaCompras.estados[prodId];
     }
   });
-  if(S.listaCompras.notas) delete S.listaCompras.notas[pvId];
-  _listaCompraGuardar([['notas', pvId], ['estados', '*']], 'proveedor-quitar');
+  _listaCompraGuardar([['estados', '*']], 'proveedor-quitar');   // 4.22.58: la nota queda
   renderListaCompras();
   toast('Proveedor eliminado de la lista');
 }
@@ -15376,7 +15431,7 @@ function renderListaCompras() {
   let html = '';
 
   try {
-    const _nh = _lcHistLeer().length;
+    const _nh = _lcHistTodas().length;
     if(_nh > 0) html += '<div style="text-align:right;margin-bottom:8px"><button onclick="listaNotasHistAbrir()" style="background:none;border:1px solid var(--border);border-radius:8px;padding:6px 12px;font-size:12px;font-weight:700;color:var(--text2);cursor:pointer">\ud83d\udd58 Notas anteriores (' + _nh + ')</button></div>';
   } catch(e) {}
 
