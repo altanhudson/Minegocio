@@ -1672,6 +1672,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
   </div>
 
   <div class="page" id="page-productos">
+    <div id="prod-subio-card" style="display:none"></div>
     <div style="display:flex;gap:8px;align-items:center">
       <div class="search-bar" style="flex:1;position:relative">
         <span style="color:var(--text3)">&#128269;</span>
@@ -4513,6 +4514,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.59', f:'11/12/2026', t:[
+    'Arreglo: al cambiar un precio con el botón "Precios" (edición rápida de Productos) no se guardaba el precio anterior, y en la tienda no salía "SUBIÓ" ni "BAJÓ". Ahora sí.',
+    'Productos: aparece un aviso único para marcar "SUBIÓ" en los 21 cigarrillos del aumento de hoy.'
+  ]},
   {v:'4.22.58', f:'11/12/2026', t:[
     'Arreglo: guardar o editar una compra borraba la nota de ese proveedor en la lista de compras. Ya no: la nota solo se borra con el botón "Borrar" o con la casilla "Borrar también la nota".',
     'Notas anteriores: cada nota borrada o vaciada se guarda también en la nube, así la podés recuperar desde cualquiera de los dos celulares.'
@@ -6964,6 +6969,7 @@ function _refrescarListaSiVisible() {
 }
 function renderProds(q) {
   q = (q||'').toLowerCase();
+  try{ _subioCardRender(); }catch(e){}   // 4.22.59
   setTimeout(_refrescarListaSiVisible, 0);  // mantener la lista de compras al dia
   const grid = document.getElementById('prod-grid');
   let list = [...S.products];
@@ -7518,6 +7524,50 @@ function _precioHist(hist, viejo, nuevo) {
   h.push({ price: viejo, date: now });
   return h.slice(-10);
 }
+// ===== 4.22.59: corrección única — aumento de cigarrillos del 11/12/2026 =====
+// Los precios se cargaron con el botón "Precios" cuando no guardaba el historial. [id, precio anterior, precio nuevo]
+const _SUBIO_1211 = [["PROD-1019",49900,53600],["PROD-1305-K0WL",24700,27300],["PROD-1462-2KLU",43600,47300],["PROD-1470-5HRG",43600,47300],["PROD-1501-IBBP",54100,57800],["PROD-682",49900,53600],["PROD-752",56200,59900],["PROD-759",36300,38600],["PROD-783",39400,43100],["PROD-795",32650,34900],["PROD-809",32650,34900],["PROD-816",39900,41800],["PROD-824",60400,64100],["PROD-849",66150,69300],["PROD-850",36800,39000],["PROD-924",60400,64100],["PROD-934",63000,65100],["PROD-939",66150,69300],["PROD-940",54100,57800],["PROD-978",24700,27300],["PROD-987",39400,43100]];
+function _subioPend() {
+  const out = [];
+  _SUBIO_1211.forEach(function(r){
+    const p = S.products.find(function(x){ return x.id === r[0]; });
+    if(!p || +p.price !== r[2]) return;                       // si ya lo cambiaste de nuevo, no se toca
+    const h = p.priceHistory || [], last = h[h.length - 1];
+    if(last && +last.price === r[1]) return;                   // ya tiene anotado el precio anterior
+    out.push({ p: p, viejo: r[1] });
+  });
+  return out;
+}
+function _subioCardRender() {
+  const el = document.getElementById('prod-subio-card'); if(!el) return;
+  let no = false; try { no = localStorage.getItem('rev_subio_1211') === 'no'; } catch(e) {}
+  const pend = no ? [] : _subioPend();
+  if(!pend.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const ocu = pend.filter(function(x){ return x.p.visible === false; }).length;
+  el.style.display = 'block';
+  el.innerHTML = '<div style="background:#fff3e0;border:1px solid #ffb74d;border-radius:12px;padding:12px;margin-bottom:10px">'
+    + '<div style="font-weight:800;font-size:14px;color:#e65100;margin-bottom:4px">&#128200; Aumento de cigarrillos: falta marcar "SUBIÓ"</div>'
+    + '<div style="font-size:13px;color:#5d4037;line-height:1.4">' + pend.length + ' cigarrillos cambiaron de precio pero no quedó anotado el precio anterior' + (ocu ? ' (' + ocu + ' están ocultos hoy)' : '') + '. Tocá <b>Marcar ahora</b> cuando los vuelvas a mostrar: la tienda los muestra con "SUBIÓ" durante 24 hs.</div>'
+    + '<div style="display:flex;gap:8px;margin-top:8px">'
+    + '<button onclick="_subioAplicar()" style="flex:1;padding:9px;background:#ff6b35;color:#fff;border:none;border-radius:10px;font-size:13px;font-weight:800;cursor:pointer">Marcar ahora</button>'
+    + '<button onclick="_subioDescartar()" style="padding:9px 12px;background:#fff;border:1px solid #ccc;border-radius:10px;font-size:13px;cursor:pointer">No hace falta</button>'
+    + '</div></div>';
+}
+function _subioAplicar() {
+  const pend = _subioPend(); if(!pend.length) { _subioCardRender(); return; }
+  const now = new Date().toISOString();
+  pend.forEach(function(x){
+    x.p.priceHistory = (x.p.priceHistory || []).concat([{ price: x.viejo, date: now }]).slice(-10);
+    try{ _markDirty('products', x.p.id); }catch(e){}
+  });
+  save(['products']);
+  renderProds(document.getElementById('prod-search') ? document.getElementById('prod-search').value : '');
+  toast('Listo: ' + pend.length + ' cigarrillos marcados como SUBIÓ');
+}
+function _subioDescartar() {
+  try { localStorage.setItem('rev_subio_1211', 'no'); } catch(e) {}
+  _subioCardRender();
+}
 function _ofeQuitarReg(hist, normal, desde) {
   const h = (hist || []).slice();
   let corte = desde ? new Date(desde).getTime() - 48 * 3600000 : NaN;
@@ -7663,7 +7713,9 @@ function togQE(id) {
 function saveQE(id) {
   const p = S.products.find(x=>x.id===id);
   if(!p) return;
+  const _precioAntes = +p.price || 0;   // 4.22.59
   p.price = parseFloat(document.getElementById('qr-'+id).value)||0;
+  if(_precioAntes > 0 && p.price > 0 && p.price !== _precioAntes) p.priceHistory = _precioHist(p.priceHistory, _precioAntes, p.price);   // 4.22.59: antes no quedaba registro
   p.wholesalePrice = parseFloat(document.getElementById('qw-'+id).value)||0;
   p.wholesaleQty = parseInt(document.getElementById('qq-'+id).value)||0;
   p.cost = parseFloat(document.getElementById('qc-'+id).value)||0;
