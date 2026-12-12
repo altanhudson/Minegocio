@@ -4514,6 +4514,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.60', f:'12/12/2026', t:[
+    'Tienda → Mi perfil: los pedidos anteriores ahora son tarjetas separadas, con título en color ("Pedido del sáb 12/12"), cantidad de productos, total y estado, y una flecha para ver el detalle. Antes eran filas con la misma letra y parecían un texto corrido.'
+  ]},
   {v:'4.22.59', f:'11/12/2026', t:[
     'Arreglo: al cambiar un precio con el botón "Precios" (edición rápida de Productos) no se guardaba el precio anterior, y en la tienda no salía "SUBIÓ" ni "BAJÓ". Ahora sí.',
     'Productos: aparece un aviso único para marcar "SUBIÓ" en los 21 cigarrillos del aumento de hoy.'
@@ -16162,6 +16165,15 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
 .tn-fx{padding:9px 0;border-bottom:1px solid #eef1f7;font-size:13.5px;cursor:pointer}
 .tn-fx:last-child{border:0}
 .tn-fx .r{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.tn-ped{background:#fff;border:1.5px solid var(--tn-borde);border-radius:14px;padding:11px 13px;margin-top:9px;cursor:pointer}
+.tn-ped .t{display:flex;justify-content:space-between;align-items:center;gap:8px;font-weight:900;font-size:15px;color:var(--tn-azul2)}
+.tn-ped .fl{display:inline-block;transition:transform .15s;font-size:13px}
+.tn-ped.ab .fl{transform:rotate(180deg)}
+.tn-ped .s{font-size:12.5px;color:var(--tn-gris);margin-top:2px}
+.tn-ped .m{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+.tn-ped .m b{font-size:17px;color:var(--tn-txt)}
+.tn-ped .det{display:none;margin-top:8px;font-size:12.5px;color:#475569;line-height:1.5;background:#f8fafc;border-radius:8px;padding:6px 8px}
+.tn-ped.ab .det{display:block}
 .tn-fx .det{display:none;margin-top:6px;font-size:12.5px;color:#475569;line-height:1.5;background:#f8fafc;border-radius:8px;padding:6px 8px}
 .tn-fx.ab .det{display:block}
 .tn-est{font-size:11px;font-weight:800;border-radius:6px;padding:2px 7px;white-space:nowrap}
@@ -16852,18 +16864,25 @@ function _tnPerfilRender() {
     const desde = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     const compras = c ? (S.invoices || []).filter(function(i){ return i.clientId === c.id && i.type !== 'presupuesto' && i.status !== 'cancelada' && (i.date || '') >= desde; })
       .sort(function(a, b){ return (b.date || '').localeCompare(a.date || '') || ((b.ts || 0) - (a.ts || 0)); }) : [];
-    h += '<div class="tn-card"><div style="font-weight:900;margin-bottom:2px">🧾 Mis compras del último mes</div>';
-    if(!compras.length) h += '<div style="font-size:13px;color:var(--tn-gris);padding:6px 0">Todavía no hay compras en el último mes.</div>';
+    // 4.22.60: cada pedido es una tarjeta con título en color ("Pedido del sáb 12/12"), para que se note que se toca
+    const _dias = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+    h += '<div class="tn-card"><div style="font-weight:900;margin-bottom:2px">🧾 Mis pedidos anteriores</div>'
+      + '<div style="font-size:12px;color:var(--tn-gris)">Del último mes</div>';
+    if(!compras.length) h += '<div style="font-size:13px;color:var(--tn-gris);padding:6px 0">Todavía no hay pedidos en el último mes.</div>';
     compras.forEach(function(i){
       const f = (i.date || '').split('-');
-      const fecha = f.length === 3 ? f[2] + '/' + f[1] : (i.date || '');
+      let titulo = 'Pedido del ' + (i.date || '');
+      if(f.length === 3) {
+        const dd = new Date(+f[0], +f[1] - 1, +f[2]);
+        titulo = 'Pedido del ' + (isNaN(dd) ? '' : _dias[dd.getDay()] + ' ') + f[2] + '/' + f[1];
+      }
       const n = (i.items || []).length;
       const debe = (i.saldo || 0) > 0 && i.status !== 'pagada';
-      h += '<div class="tn-fx" onclick="this.classList.toggle(\'ab\')"><div class="r"><span>' + fecha + ' · ' + n + ' producto' + (n !== 1 ? 's' : '') + '</span>'
-        + '<span><b>' + fmtPesos(i.total || 0) + '</b> ' + (debe ? '<span class="tn-est pe">PENDIENTE</span>' : '<span class="tn-est pg">PAGADA</span>') + '</span></div>'
+      h += '<div class="tn-ped" onclick="this.classList.toggle(\'ab\')"><div class="t"><span>🧾 ' + titulo + '</span><span class="fl">▾</span></div>'
+        + '<div class="s">' + n + ' producto' + (n !== 1 ? 's' : '') + ' · tocá para ver el detalle</div>'
+        + '<div class="m"><b>' + fmtPesos(i.total || 0) + '</b>' + (debe ? '<span class="tn-est pe">PENDIENTE</span>' : '<span class="tn-est pg">PAGADA</span>') + '</div>'
         + '<div class="det">' + (i.items || []).map(function(it){ return _tnEsc((it.qty || 0) + ' × ' + (it.desc || '') + ' — ' + fmtPesos((it.qty || 0) * (it.price || 0))); }).join('<br>') + '</div></div>';
     });
-    if(compras.length) h += '<div style="font-size:11.5px;color:var(--tn-gris);margin-top:6px">Tocá una compra para ver el detalle.</div>';
     h += '</div>';
   }
   h += '<div style="font-size:10.5px;color:#94a3b8;text-align:center;margin:2px 0 6px">' + (window._tiendaModoCarga === 'rapida' ? '⚡ Carga rápida' : 'Carga completa') + '</div>';
