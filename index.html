@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -1506,6 +1506,9 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     <div id="pc-chart"></div>
     <div id="pc-inicio-side"></div>
   </div>
+
+  <!-- 4.22.63: Productos → Categorías -->
+  <div class="page" id="page-categorias"><div id="cat-cont"></div></div>
 
   <!-- 4.22.62: sector Tienda -->
   <div class="page" id="page-tienda">
@@ -3728,7 +3731,7 @@ function _varSinStockLimpio(p, obj) {
 }
 const _CAT_CAMPOS = ['id','name','price','image','category','oferta','ofertaDesde','wholesalePrice','wholesaleQty','grupoMay','bultoQty','variantes','fracMin','mitad','desc','emoji','sinStockManual','sinStockVariantes','createdAt','visibleSince','volvioDesde'];
 function _armarCatalogo() {
-  const prods = (S.products || []).filter(function(p){ return p && p.visible !== false && p.price > 0 && p.name && p.name.trim() && !(window.ejEsId && window.ejEsId('products', p.id)); }).map(function(p){
+  const prods = (S.products || []).filter(function(p){ return p && p.visible !== false && p.price > 0 && p.name && p.name.trim() && !(window.ejEsId && window.ejEsId('products', p.id)) && !_catApagada(p); }).map(function(p){
     const o = {};
     _CAT_CAMPOS.forEach(function(k){ const v = p[k]; if(v !== undefined && v !== null && v !== '') o[k] = v; });
     if(o.image && String(o.image).indexOf('data:') === 0) delete o.image; // las viejas en base64 se pasan a la nube aparte
@@ -4659,6 +4662,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.63', f:'13/12/2026', t:[
+    'Productos → nueva pestaña Categorías: cada categoría con su cantidad de productos y un interruptor "En la tienda". Apagarla la saca de la tienda sin cambiar el estado de sus productos; al prenderla vuelve todo como estaba.',
+    'Renombrar y unir categorías (por ejemplo "Bedidas" con "Bebidas"). La app avisa cuando dos nombres son casi iguales.',
+    'Productos: el filtro de categoría ya no separa mayúsculas y minúsculas.'
+  ]},
   {v:'4.22.62', f:'13/12/2026', t:[
     'App ordenada por sectores. Barra de abajo: Inicio · Ventas · Productos · Compras · Tienda.',
     'Cada sector tiene sus pestañas arriba, todas del mismo tamaño: Ventas (Facturas, Clientes, Reparto), Productos (Catálogo, Stock), Compras (Lista, Compras, Proveedores, Comparador).',
@@ -5131,14 +5139,14 @@ function avisoNuevaVersion() {
   } catch(e) {}
 }
 // 4.22.62: a que sector de la barra inferior pertenece cada pantalla
-const _SECTOR_DE = {dashboard:'dashboard', estadisticas:'dashboard', facturas:'ventas', clientes:'ventas', 'cli-detalle':'ventas', productos:'productos', stock:'productos', 'prod-historial':'productos', grupos:'productos', compras:'compras', proveedores:'compras', 'prov-detalle':'compras', tienda:'tienda'};
+const _SECTOR_DE = {categorias:'productos', dashboard:'dashboard', estadisticas:'dashboard', facturas:'ventas', clientes:'ventas', 'cli-detalle':'ventas', productos:'productos', stock:'productos', 'prod-historial':'productos', grupos:'productos', compras:'compras', proveedores:'compras', 'prov-detalle':'compras', tienda:'tienda'};
 // Pestañas de cada sector: [destino, icono, nombre]
 const _SEC_TABS = {
   ventas: [['facturas','🧾','Facturas'], ['clientes','🤝','Clientes'], ['reparto','🚚','Reparto']],
-  productos: [['productos','📦','Catálogo'], ['stock','📊','Stock']],
+  productos: [['productos','📦','Catálogo'], ['stock','📊','Stock'], ['categorias','🗂️','Categorías']],
   compras: [['lista','📝','Lista'], ['historial','🛍️','Compras'], ['proveedores','🏭','Proveedores'], ['comparador','⚖️','Comparador']]
 };
-const _SEC_PAGINAS = {facturas:'ventas', clientes:'ventas', productos:'productos', stock:'productos', compras:'compras', proveedores:'compras'};
+const _SEC_PAGINAS = {categorias:'productos', facturas:'ventas', clientes:'ventas', productos:'productos', stock:'productos', compras:'compras', proveedores:'compras'};
 function _secActivo(pagina) {
   if(pagina !== 'compras') return pagina;
   const v = function(id){ const e = document.getElementById(id); return e && e.style.display !== 'none'; };
@@ -5181,16 +5189,17 @@ function showPage(p) {
   try { _pcSideActualizar(p); } catch(e) {}
   try { _secTabsRender(); } catch(e) {}
   if(p==='tienda') { try{ updTiendaModoUI(); }catch(e){} }
+  if(p==='categorias') { try{ renderCategorias(); }catch(e){ console.error(e); } }
   // History API for Android back button
   if(window.history && !window._historyNav) history.pushState({page:p}, '', '');
-  const L = {tienda:'',dashboard:'+ Nuevo',facturas:'+ Factura',productos:'',clientes:'+ Cliente',compras:'+ Compra',proveedores:'+ Proveedor',stock:'','cli-detalle':'','prov-detalle':'','prod-historial':'','nueva-factura':'','resumen-factura':'','nueva-compra':'','resumen-compra':'','reparto':'','cobrar-reparto':'','grupos':'','config':''};
+  const L = {categorias:'',tienda:'',dashboard:'+ Nuevo',facturas:'+ Factura',productos:'',clientes:'+ Cliente',compras:'+ Compra',proveedores:'+ Proveedor',stock:'','cli-detalle':'','prov-detalle':'','prod-historial':'','nueva-factura':'','resumen-factura':'','nueva-compra':'','resumen-compra':'','reparto':'','cobrar-reparto':'','grupos':'','config':''};
   document.getElementById('btn-add').textContent = L[p] !== undefined ? L[p] : '+ Nuevo';
   const btnAdd = document.getElementById('btn-add');
   const hideBtn = ['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
   const emptyBtn = (L[p]==='');
   if(btnAdd) btnAdd.style.display = (hideBtn||emptyBtn) ? 'none' : '';
   const fab = document.querySelector('.fab');
-  const showFab = !['tienda','stock','cli-detalle','prov-detalle','prod-historial','prod-historial','grupos','nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
+  const showFab = !['categorias','tienda','stock','cli-detalle','prov-detalle','prod-historial','prod-historial','grupos','nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
   if(fab) fab.style.display = showFab ? 'flex' : 'none';
   const nav = document.querySelector('.bottom-nav');
   if(nav) nav.style.display = ['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto'].includes(p) ? 'none' : '';
@@ -7123,7 +7132,7 @@ function initProdScroll() {
 function prodBulkTog(field) {
   if(!pf||!pf.startsWith('cat:')) return;
   const cat = pf.slice(4);
-  const prods = S.products.filter(p=>(p.category||p.marca||'').trim()===cat);
+  const prods = S.products.filter(p=>(p.category||p.marca||'').trim().toLowerCase()===cat.toLowerCase());
   // 4.22.3: los productos SIN STOCK no entran en "Todos oferta"
   const elegibles = field==='oferta' ? prods.filter(p=>!p.sinStockManual) : prods;
   const allOn = elegibles.length ? elegibles.every(p=>field==='visible'?p.visible!==false:!!p[field]) : false;
@@ -7145,10 +7154,11 @@ function renderProdCatChips() {
   // Populate dropdown with categories from products (also checks marca field)
   const sel = document.getElementById('prod-cat-filter');
   if(!sel) return;
-  const cats = [...new Set(S.products
+  const _vistos = {};
+  const cats = S.products
     .map(p=>(p.category||p.marca||'').trim().replace(/^\w/, c=>c.toUpperCase()))
-    .filter(c=>c)
-  )].sort((a,b)=>a.localeCompare(b,'es'));
+    .filter(c=>{ if(!c) return false; const k = c.toLowerCase(); if(_vistos[k]) return false; _vistos[k] = 1; return true; })
+    .sort((a,b)=>a.localeCompare(b,'es'));
   const current = sel.value;
   sel.innerHTML = '<option value="">Categoría...</option>' + cats.map(c=>'<option value="'+c+'"'+(c===current?' selected':'')+'>'+c+'</option>').join('');
 }
@@ -7179,8 +7189,8 @@ function renderProds(q) {
     bulkBar.style.display = isCat ? 'flex' : 'none';
     if(isCat) {
       const cat = pf.slice(4);
-      const catProds = S.products.filter(p=>(p.category||p.marca||'').trim()===cat);
-      document.getElementById('prod-bulk-label').textContent = cat+':';
+      const catProds = S.products.filter(p=>(p.category||p.marca||'').trim().toLowerCase()===cat.toLowerCase());
+      document.getElementById('prod-bulk-label').textContent = cat + (_catApagadaKey(cat) ? ' (🚫 fuera de la tienda):' : ':');
       const allVis = catProds.every(p=>p.visible!==false);
       const allFly = catProds.every(p=>!!p.enFlyer);
       const _elegOfe = catProds.filter(p=>!p.sinStockManual);
@@ -7202,7 +7212,7 @@ function renderProds(q) {
   else if(pf==='flyer') list = list.filter(p=>!!p.enFlyer);
   else if(pf==='tienda') list = list.filter(p=>p.visible!==false && !p.sinStockManual);   // 4.22.62: En venta (sin los No disponibles)
   else if(pf==='oferta') list = list.filter(p=>!!p.oferta);
-  else if(pf && pf.startsWith('cat:')) { const cat=pf.slice(4); list=list.filter(p=>(p.category||p.marca||'').trim()===cat); }
+  else if(pf && pf.startsWith('cat:')) { const cat=pf.slice(4).toLowerCase(); list=list.filter(p=>(p.category||p.marca||'').trim().toLowerCase()===cat); }
   // Ordenar
   const sortEl = document.getElementById('prod-sort');
   const sort = sortEl ? sortEl.value : 'az';
@@ -14399,8 +14409,8 @@ document.addEventListener('focusout', function() { setTimeout(_kbAjustar, 60); }
 // Se activa solo (body.pc) cuando la ventana mide >= 900px de ancho y no es la tienda. Todo el CSS de PC cuelga de body.pc:
 // sin esa clase (celular) la pantalla es la de siempre. Al achicar la ventana la clase se saca sola.
 const _PC_MIN = 900;
-const _PC_LABEL = {tienda:'Tienda',dashboard:'Inicio',facturas:'Facturas',compras:'Compras',productos:'Productos',clientes:'Clientes',stock:'Stock',proveedores:'Proveedores',estadisticas:'Estadísticas',reparto:'Reparto',config:'Configuración','nueva-factura':'Nueva factura','resumen-factura':'Resumen de la factura','nueva-compra':'Nueva compra','resumen-compra':'Resumen de la compra','cobrar-reparto':'Cobrar','cli-detalle':'Cliente','prov-detalle':'Proveedor','prod-historial':'Historial del producto',grupos:'Grupos',suscripcion:'Suscripción',exportar:'Exportar'};
-const _PC_ACTIVO = {tienda:'tienda',dashboard:'dashboard',facturas:'facturas','nueva-factura':'facturas','resumen-factura':'facturas',compras:'compras','nueva-compra':'compras','resumen-compra':'compras',productos:'productos','prod-historial':'productos',grupos:'productos',clientes:'clientes','cli-detalle':'clientes',stock:'stock',proveedores:'proveedores','prov-detalle':'proveedores',estadisticas:'estadisticas',reparto:'reparto','cobrar-reparto':'reparto',config:'config',suscripcion:'config',exportar:'config'};
+const _PC_LABEL = {categorias:'Categorías',tienda:'Tienda',dashboard:'Inicio',facturas:'Facturas',compras:'Compras',productos:'Productos',clientes:'Clientes',stock:'Stock',proveedores:'Proveedores',estadisticas:'Estadísticas',reparto:'Reparto',config:'Configuración','nueva-factura':'Nueva factura','resumen-factura':'Resumen de la factura','nueva-compra':'Nueva compra','resumen-compra':'Resumen de la compra','cobrar-reparto':'Cobrar','cli-detalle':'Cliente','prov-detalle':'Proveedor','prod-historial':'Historial del producto',grupos:'Grupos',suscripcion:'Suscripción',exportar:'Exportar'};
+const _PC_ACTIVO = {categorias:'productos',tienda:'tienda',dashboard:'dashboard',facturas:'facturas','nueva-factura':'facturas','resumen-factura':'facturas',compras:'compras','nueva-compra':'compras','resumen-compra':'compras',productos:'productos','prod-historial':'productos',grupos:'productos',clientes:'clientes','cli-detalle':'clientes',stock:'stock',proveedores:'proveedores','prov-detalle':'proveedores',estadisticas:'estadisticas',reparto:'reparto','cobrar-reparto':'reparto',config:'config',suscripcion:'config',exportar:'config'};
 function _pcOn() {
   try { return !!(window.matchMedia && window.matchMedia('(min-width:' + _PC_MIN + 'px)').matches && !esTiendaURL()); } catch(e) { return false; }
 }
@@ -16606,6 +16616,146 @@ function getTiendaModo() {
   return S.tiendaModo || 'abierta';
 }
 
+// ===== 4.22.63: Categorías (apagar en la tienda, renombrar, unir) =====
+// S.config.catOff = { off: { 'bebidas': true }, ts }. Apagar una categoria la saca de la tienda
+// SIN tocar el estado de sus productos: al prenderla vuelve todo como estaba.
+function _catApagadaKey(nombre) { const o = S.config && S.config.catOff && S.config.catOff.off; return !!(o && o[String(nombre || '').trim().toLowerCase()]); }
+function _catApagada(p) { const o = S.config && S.config.catOff && S.config.catOff.off; if(!o) return false; return !!o[_tnCatDe(p).toLowerCase()]; }
+function _catKeyDe(p) { return _tnCatDe(p).toLowerCase(); }
+function _catLista() {
+  const m = {};
+  (S.products || []).forEach(function(p){
+    if(!p || !p.name || (window.ejEsId && window.ejEsId('products', p.id))) return;
+    const nom = _tnCatDe(p), k = nom.toLowerCase();
+    if(!m[k]) m[k] = { k: k, nombres: {}, n: 0, venta: 0 };
+    m[k].n++; m[k].nombres[nom] = (m[k].nombres[nom] || 0) + 1;
+    if(p.visible !== false && !p.sinStockManual && p.price > 0) m[k].venta++;
+  });
+  return Object.values(m).map(function(c){
+    c.nombre = Object.keys(c.nombres).sort(function(a, b){ return c.nombres[b] - c.nombres[a]; })[0];
+    c.off = _catApagadaKey(c.k);
+    return c;
+  }).sort(function(a, b){ return a.nombre.localeCompare(b.nombre, 'es'); });
+}
+function _catDist(a, b) {   // distancia de edicion (para avisar nombres casi iguales)
+  const d = []; for(let i = 0; i <= a.length; i++) { d[i] = [i]; } for(let j = 1; j <= b.length; j++) d[0][j] = j;
+  for(let i = 1; i <= a.length; i++) for(let j = 1; j <= b.length; j++) d[i][j] = Math.min(d[i-1][j] + 1, d[i][j-1] + 1, d[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return d[a.length][b.length];
+}
+function _catEsc(t) { return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;'); }
+function _catJs(t) { return _catEsc(String(t).replace(/\\/g,'\\\\').replace(/'/g,"\\'")); }
+function renderCategorias() {
+  const el = document.getElementById('cat-cont'); if(!el) return;
+  const cats = _catLista();
+  const apagadas = cats.filter(function(c){ return c.off; }).length;
+  let h = '<div class="card" style="padding:12px 14px;margin-bottom:10px;font-size:13.5px;color:var(--text2);line-height:1.4">'
+    + '<b style="color:var(--text)">' + cats.length + ' categorías</b>' + (apagadas ? ' · <b style="color:#b91c1c">' + apagadas + ' fuera de la tienda</b>' : '')
+    + '<br>Apagar una categoría la saca de la tienda <b>sin cambiar el estado de sus productos</b>. Al prenderla vuelve todo como estaba.</div>';
+  cats.forEach(function(c){
+    const par = cats.find(function(o){ return o !== c && c.k.length >= 4 && o.k.length >= 4 && _catDist(c.k, o.k) <= 2 && o.n >= c.n; });
+    h += '<div class="card" style="padding:12px 14px;margin-bottom:10px' + (c.off ? ';background:#fef2f2;border-color:#fecaca' : '') + '">'
+      + '<div style="display:flex;align-items:center;gap:10px">'
+      + '<span style="font-size:26px">' + _tnEmojiCat(c.nombre) + '</span>'
+      + '<div style="flex:1;min-width:0"><div style="font-weight:900;font-size:16px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + _catEsc(c.nombre) + '</div>'
+      + '<div style="font-size:12.5px;color:var(--text3)">' + c.n + ' producto' + (c.n !== 1 ? 's' : '') + ' · ' + c.venta + ' en venta</div></div>'
+      + '<label style="display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;flex-shrink:0"><input type="checkbox" ' + (c.off ? '' : 'checked ') + 'onchange="catTiendaSet(\'' + _catJs(c.k) + '\', this.checked)" style="width:22px;height:22px;accent-color:#16a34a">'
+      + '<span style="font-size:11px;font-weight:800;color:' + (c.off ? '#b91c1c' : '#166534') + '">' + (c.off ? 'Fuera' : 'En la tienda') + '</span></label></div>'
+      + (par ? '<div style="margin-top:8px;font-size:12.5px;background:#fff7ed;border:1px solid #fed7aa;border-radius:10px;padding:7px 9px;color:#9a3412">¿Es la misma que <b>' + _catEsc(par.nombre) + '</b>? <a href="javascript:void(0)" onclick="catUnir(\'' + _catJs(c.k) + '\', \'' + _catJs(par.k) + '\')" style="color:#c2410c;font-weight:800">Unir con ' + _catEsc(par.nombre) + '</a></div>' : '')
+      + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:10px">'
+      + '<button type="button" onclick="catVer(\'' + _catJs(c.nombre) + '\')" style="height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">📦 Ver</button>'
+      + '<button type="button" onclick="catRenombrar(\'' + _catJs(c.k) + '\')" style="height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">✏️ Renombrar</button>'
+      + '<button type="button" onclick="catUnirElegir(\'' + _catJs(c.k) + '\')" style="height:38px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">🔗 Unir con…</button>'
+      + '</div></div>';
+  });
+  el.innerHTML = h;
+  try { if(window._e3dProcesar) window._e3dProcesar(el); } catch(e) {}
+}
+function _catGuardarCfg(cambios) {
+  S.config = S.config || {};
+  const cur = (S.config.catOff && S.config.catOff.off) ? Object.assign({}, S.config.catOff.off) : {};
+  Object.keys(cambios).forEach(function(k){ if(cambios[k]) cur[k] = true; else delete cur[k]; });
+  S.config.catOff = { off: cur, ts: Date.now() };
+  try { _markDirty('config'); } catch(e) {}
+  try { save(['config']); } catch(e) {}
+  try { if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); } catch(e) {}
+  try { _catalogoProgramar(); } catch(e) {}
+}
+function catTiendaSet(k, on) {
+  const c = _catLista().find(function(x){ return x.k === k; });
+  const cambios = {}; cambios[k] = !on; _catGuardarCfg(cambios);
+  renderCategorias();
+  toast(on ? '🟢 ' + (c ? c.nombre : k) + ' vuelve a la tienda' : '🚫 ' + (c ? c.nombre : k) + ' sale de la tienda (los productos no se tocan)');
+}
+function catVer(nombre) {
+  showPage('productos');
+  const sel = document.getElementById('prod-cat-filter');
+  try { renderProdCatChips(); } catch(e) {}
+  if(sel) { const op = Array.from(sel.options).find(function(o){ return o.value.toLowerCase() === String(nombre).toLowerCase(); }); if(op) sel.value = op.value; }
+  setPFCat(sel && sel.value ? sel.value : nombre);
+}
+// Pasa todos los productos de la categoria "de" (clave) al nombre "a". Sirve para renombrar y para unir.
+function _catMover(de, a) {
+  a = String(a || '').trim(); if(!a) return 0;
+  let n = 0;
+  (S.products || []).forEach(function(p){
+    if(!p || _catKeyDe(p) !== de) return;
+    if(p.category === a) return;
+    p.category = a; n++;
+    try { _markDirty('products', p.id); } catch(e) {}
+  });
+  const ka = a.toLowerCase();
+  // la categoria especial (cigarrillos) sigue a su nuevo nombre
+  try {
+    const ce = cfgEspecial();
+    if(ce && String(ce.categoria || '').toLowerCase() === de) { S.config.catEspecial = Object.assign({}, ce, { categoria: ka, ts: Date.now() }); try { _markDirty('config'); } catch(e) {} }
+  } catch(e) {}
+  // estado en la tienda: si la de destino ya existia manda la suya; si no, sigue la de origen
+  if(de !== ka) {
+    const existia = (S.products || []).some(function(p){ return _catKeyDe(p) === ka && p.category !== a; }) || _catApagadaKey(ka);
+    const cambios = {}; cambios[de] = false;
+    if(!existia && _catApagadaKey(de)) cambios[ka] = true;
+    _catGuardarCfg(cambios);
+  }
+  if(n) { try { save(['products', 'config']); } catch(e) {} }
+  return n;
+}
+function catRenombrar(k) {
+  const c = _catLista().find(function(x){ return x.k === k; }); if(!c) return;
+  const nuevo = prompt('Nuevo nombre para "' + c.nombre + '" (' + c.n + ' productos):', c.nombre);
+  if(nuevo === null) return;
+  const t = nuevo.trim(); if(!t || t === c.nombre) return;
+  try { if(String(cfgEspecial().categoria || '').toLowerCase() === k && !confirm('"' + c.nombre + '" es tu categoría especial (' + especialEtiqueta() + '). La app la va a seguir reconociendo con el nombre nuevo. ¿Renombrarla igual?')) return; } catch(e) {}
+  const otra = _catLista().find(function(x){ return x.k === t.toLowerCase() && x.k !== k; });
+  if(otra && !confirm('Ya existe la categoría "' + otra.nombre + '". ¿Unir las dos? Los ' + c.n + ' productos de "' + c.nombre + '" pasan a "' + otra.nombre + '".')) return;
+  const n = _catMover(k, otra ? otra.nombre : t);
+  renderCategorias(); try { renderProds(document.getElementById('prod-search').value); } catch(e) {}
+  toast('✏️ ' + n + ' productos pasaron a "' + (otra ? otra.nombre : t) + '"');
+}
+function catUnir(de, a) {
+  const cats = _catLista();
+  const cd = cats.find(function(x){ return x.k === de; }), ca = cats.find(function(x){ return x.k === a; });
+  if(!cd || !ca) return;
+  if(!confirm('¿Unir "' + cd.nombre + '" con "' + ca.nombre + '"?\n\nLos ' + cd.n + ' productos de "' + cd.nombre + '" pasan a "' + ca.nombre + '" y "' + cd.nombre + '" deja de existir.')) return;
+  const n = _catMover(de, ca.nombre);
+  try { const ov = document.getElementById('cat-unir-ov'); if(ov) ov.remove(); } catch(e) {}
+  renderCategorias(); try { renderProds(document.getElementById('prod-search').value); } catch(e) {}
+  toast('🔗 ' + n + ' productos pasaron a "' + ca.nombre + '"');
+}
+function catUnirElegir(de) {
+  const cats = _catLista(), cd = cats.find(function(x){ return x.k === de; }); if(!cd) return;
+  const o = document.createElement('div'); o.id = 'cat-unir-ov';
+  o.style.cssText = 'position:fixed;inset:0;z-index:99990;background:rgba(0,0,0,.45);display:flex;align-items:flex-end';
+  o.onclick = function(e){ if(e.target === o) o.remove(); };
+  o.innerHTML = '<div style="width:100%;max-height:80vh;display:flex;flex-direction:column;background:var(--surface);border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))">'
+    + '<div style="font-weight:900;font-size:16px;margin-bottom:4px">Unir "' + _catEsc(cd.nombre) + '" con…</div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-bottom:10px">Sus ' + cd.n + ' productos pasan a la categoría que elijas.</div>'
+    + '<div style="overflow-y:auto;flex:1">'
+    + cats.filter(function(x){ return x !== cd; }).map(function(x){
+        return '<button type="button" onclick="catUnir(\'' + _catJs(de) + '\', \'' + _catJs(x.k) + '\')" style="display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 12px;margin-bottom:6px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text);font-size:14.5px;font-weight:700;cursor:pointer;font-family:inherit"><span>' + _tnEmojiCat(x.nombre) + '</span><span style="flex:1">' + _catEsc(x.nombre) + '</span><span style="font-size:12px;color:var(--text3)">' + x.n + '</span></button>';
+      }).join('')
+    + '</div><button type="button" onclick="document.getElementById(\'cat-unir-ov\').remove()" style="margin-top:8px;height:44px;border-radius:12px;border:none;background:var(--accent);color:#fff;font-size:15px;font-weight:800;cursor:pointer;font-family:inherit">Cancelar</button></div>';
+  document.body.appendChild(o);
+}
 // 4.22.62: accesos del sector Tienda
 function tdaIr(d) {
   if(d === 'ofertas') { showPage('productos'); pf = ''; setPF('oferta', document.getElementById('chip-oferta')); return; }
@@ -17767,7 +17917,7 @@ function tiendaRender() {
   const enInicio = cat === 'todas' && !q;
   const lista = document.getElementById('tienda-lista');
   if(!lista) return;
-  const todos = (S.products || []).filter(p => p && p.visible !== false && p.price > 0 && p.name && p.name.trim());
+  const todos = (S.products || []).filter(p => p && p.visible !== false && p.price > 0 && p.name && p.name.trim() && !_catApagada(p));
   if(enInicio) { try { tiendaRenderBanners(); } catch(e) {} }
   else { const bn = document.getElementById('tienda-banners'); if(bn) bn.style.display = 'none'; }
   tiendaRenderCats();
@@ -17912,7 +18062,7 @@ function _tnColorCat(c) {
 function _tnCategorias() {
   const m = {};
   (S.products || []).forEach(function(p){
-    if(!p || p.visible === false || !(p.price > 0) || !p.name) return;
+    if(!p || p.visible === false || !(p.price > 0) || !p.name || _catApagada(p)) return;
     const c = _tnCatDe(p), k = c.toLowerCase();
     if(!m[k]) m[k] = { key: c, n: 0, prods: [] };
     m[k].n++; m[k].prods.push(p);
