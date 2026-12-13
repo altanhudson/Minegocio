@@ -1279,6 +1279,27 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 .filter-chips::-webkit-scrollbar{display:none}
 .chip{height:32px;padding:0 14px;border-radius:20px;font-size:14px;font-weight:600;cursor:pointer;border:1px solid var(--border);background:var(--surface2);color:var(--text2);white-space:nowrap;flex-shrink:0;display:inline-flex;align-items:center;transition:all .15s}
 .chip.active{background:var(--accent);color:#ffffff;border-color:var(--accent)}
+/* 4.22.62: orden por sectores (regla de simetria) */
+.nav5 .nav-tab{font-size:12px;position:relative;min-width:0;padding:0 1px}
+.nav5 .nav-tab span:last-child{white-space:nowrap}
+.sec-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-bottom:12px}
+.sec-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:52px;border-radius:12px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text2);font-family:'Inter',sans-serif;font-size:12px;font-weight:700;cursor:pointer;padding:0 2px;min-width:0}
+.sec-tab .si{font-size:19px;line-height:1}
+.sec-tab span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.sec-tab.on{background:var(--accent);border-color:var(--accent);color:#fff}
+#page-compras > .tabs{display:none}
+.prod-ctl{display:grid;grid-template-columns:1fr 1fr 44px 44px;gap:8px;margin:8px 0}
+.prod-ctl select,.prod-ctl button{height:44px;box-sizing:border-box;border:1px solid var(--border);background:var(--surface2);color:var(--text);border-radius:12px;font-family:inherit;min-width:0}
+.prod-ctl select{font-size:14px;padding:0 8px;outline:none;width:100%}
+.prod-ctl button{font-size:20px;cursor:pointer;padding:0;line-height:1;display:flex;align-items:center;justify-content:center}
+#prod-cat-chips{display:grid !important;grid-template-columns:repeat(3,1fr);gap:6px;flex:1}
+#prod-cat-chips .chip{height:auto;min-height:50px;padding:6px 2px;border-radius:12px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;font-size:12.5px;min-width:0;white-space:nowrap}
+#prod-cat-chips .chip b{font-size:15px;font-weight:900}
+.tda-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.tda-it{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;height:84px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface);color:var(--text);font-family:'Inter',sans-serif;font-size:13px;font-weight:800;cursor:pointer;padding:0 4px;min-width:0}
+.tda-it .si{font-size:28px;line-height:1}
+.tda-2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tda-2 button{height:46px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer;font-family:inherit}
 .photo-area{border:2px dashed var(--border);border-radius:var(--r);padding:20px;text-align:center;cursor:pointer;background:var(--surface2)}
 .photo-area img{width:100%;border-radius:var(--rs);display:block}
 .ac-wrap{position:relative}
@@ -1389,6 +1410,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
   <button class="pcs-it" data-pg="clientes" onclick="showPage('clientes')"><span>&#129309;</span>Clientes</button>
   <button class="pcs-it" data-pg="stock" onclick="showPage('stock')"><span>&#128200;</span>Stock<span class="pcs-b" id="pcs-b-stock" style="display:none">0</span></button>
   <button class="pcs-it" data-pg="proveedores" onclick="showPage('proveedores')"><span>&#127981;</span>Proveedores</button>
+  <button class="pcs-it" data-pg="tienda" onclick="showPage('tienda')"><span>&#127978;</span>Tienda</button>
   <button class="pcs-it" data-pg="estadisticas" onclick="showPage('estadisticas')"><span>&#128202;</span>Estadísticas</button>
   <button class="pcs-it" data-pg="reparto" onclick="abrirReparto()"><span>&#128666;</span>Reparto</button>
   <div class="pcs-sp"></div>
@@ -1481,24 +1503,35 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <div class="card-header"><span class="card-title">📊 Estadísticas</span><span style="font-size:12px;color:var(--text3)">Ver métricas detalladas →</span></div>
     </div>
     <div class="card pc-ent" style="cursor:pointer" onclick="abrirReparto()"><div class="card-header"><span class="card-title">🚚 Gestionar entregas del día</span></div></div>
-    <div class="card pc-tie" style="cursor:pointer">
+    <div id="pc-chart"></div>
+    <div id="pc-inicio-side"></div>
+  </div>
+
+  <!-- 4.22.62: sector Tienda -->
+  <div class="page" id="page-tienda">
+    <div class="card" style="margin-bottom:12px">
       <div class="card-header"><span class="card-title">🛒 Tienda online</span><span id="tienda-modo-badge" style="font-size:12px;background:#dcfce7;color:#166534;padding:2px 8px;border-radius:20px;font-weight:600">ACTIVA</span></div>
-      <div style="padding:10px 14px;display:flex;flex-direction:column;gap:10px">
-        <div style="display:flex;gap:6px">
-          <button onclick="setTiendaModo('abierta')" id="tmodo-abierta" style="flex:1;padding:8px 4px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;border:2px solid #16a34a;background:#dcfce7;color:#166534">🟢 Abierta</button>
-          <button onclick="setTiendaModo('cerrada')" id="tmodo-cerrada" style="flex:1;padding:8px 4px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer;border:2px solid #dc2626;background:#fee2e2;color:#991b1b">🔴 Cerrada</button>
+      <div style="padding:10px 14px 14px;display:flex;flex-direction:column;gap:10px">
+        <div class="tda-2">
+          <button onclick="setTiendaModo('abierta')" id="tmodo-abierta" style="border:2px solid #16a34a;background:#dcfce7;color:#166534">🟢 Abierta</button>
+          <button onclick="setTiendaModo('cerrada')" id="tmodo-cerrada" style="border:2px solid #dc2626;background:#fee2e2;color:#991b1b">🔴 Cerrada</button>
         </div>
         <div id="tmodo-auto-info" style="display:none;font-size:12.5px;color:var(--text3);margin-top:-4px"></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
-          <button onclick="tiendaCompartirLink()" style="flex:1;padding:10px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer">📤 Compartir link</button>
-          <button onclick="generarFlyer()" style="flex:1;padding:10px;background:var(--accent);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:700;cursor:pointer">📢 Generar flyer</button>
-          <button onclick="abrirRelampago()" style="width:100%;padding:10px;background:linear-gradient(135deg,#f59e0b,#ea580c);color:#fff;border:none;border-radius:10px;font-size:14px;font-weight:800;cursor:pointer">⚡ Oferta relámpago</button>
-          <button onclick="tiendaAdminEntrar()" style="width:100%;padding:10px;background:var(--surface2);border:1px solid var(--border);color:var(--text2);border-radius:10px;font-size:14px;font-weight:700;cursor:pointer">👁️ Ver tienda como admin</button>
+        <div class="tda-2">
+          <button onclick="tiendaCompartirLink()" style="background:var(--accent);color:#fff;border:none">📤 Compartir link</button>
+          <button onclick="tiendaAdminEntrar()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text)">👁️ Ver como cliente</button>
         </div>
       </div>
     </div>
-    <div id="pc-chart"></div>
-    <div id="pc-inicio-side"></div>
+    <div class="tda-grid">
+      <button type="button" class="tda-it" onclick="tdaIr('ofertas')"><span class="si">🔥</span><span>Ofertas</span></button>
+      <button type="button" class="tda-it" onclick="abrirRelampago()"><span class="si">⚡</span><span>Relámpago</span></button>
+      <button type="button" class="tda-it" onclick="generarFlyer()"><span class="si">📢</span><span>Flyer</span></button>
+      <button type="button" class="tda-it" onclick="tdaIr('flyer-rapido')"><span class="si">✂️</span><span>Flyer rápido</span></button>
+      <button type="button" class="tda-it" onclick="tdaIr('banners')"><span class="si">🖼️</span><span>Banners</span></button>
+      <button type="button" class="tda-it" onclick="tdaIr('niveles')"><span class="si">🏆</span><span>Niveles</span></button>
+    </div>
+    <button type="button" onclick="tdaIr('ajustes')" style="width:100%;height:50px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text);font-family:inherit;font-size:14.5px;font-weight:800;cursor:pointer">⚙️ Ajustes de la tienda</button>
   </div>
 
   <div class="page" id="page-estadisticas">
@@ -1764,27 +1797,24 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 
   <div class="page" id="page-productos">
     <div id="prod-subio-card" style="display:none"></div>
-    <div style="display:flex;gap:8px;align-items:center">
-      <div class="search-bar" style="flex:1;position:relative">
+    <div class="search-bar" style="position:relative;margin-bottom:0">
         <span style="color:var(--text3)">&#128269;</span>
         <input type="text" id="prod-search" placeholder="Buscar producto..." oninput="renderProds(this.value);document.getElementById('prod-search-x').style.display=this.value?'flex':'none'">
         <button id="prod-search-x" onclick="document.getElementById('prod-search').value='';renderProds('');this.style.display='none'" style="display:none;position:absolute;right:8px;top:50%;transform:translateY(-50%);background:var(--text3);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:11px;cursor:pointer;align-items:center;justify-content:center;line-height:1">✕</button>
-      </div>
-      <select id="prod-cat-filter" onchange="setPFCat(this.value)" style="font-size:13px;padding:6px 10px;border:1px solid var(--border);border-radius:20px;background:var(--surface2);color:var(--text);outline:none;max-width:130px">
+    </div>
+    <div class="prod-ctl">
+      <select id="prod-cat-filter" onchange="setPFCat(this.value)" aria-label="Categoría">
         <option value="">Categoría...</option>
       </select>
-    </div>
-    <div style="display:flex;align-items:center;gap:8px;margin:8px 0">
-      <select id="prod-sort" onchange="renderProds(document.getElementById('prod-search').value)" style="flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:20px;padding:6px 12px;font-size:14px;font-family:inherit;cursor:pointer;outline:none">
-        <option value="vendidos">Más vendidos</option>
+      <select id="prod-sort" onchange="renderProds(document.getElementById('prod-search').value)" aria-label="Orden">
+        <option value="vendidos">Orden: más vendidos</option>
         <option value="az">A-Z</option>
         <option value="categoria">Categoría</option>
         <option value="margen-asc">Margen ↑ (menor)</option>
         <option value="margen-desc">Margen ↓ (mayor)</option>
       </select>
-      <button onclick="activarFlyerRapido()" id="btn-flyer-rapido" style="white-space:nowrap;padding:7px 12px;background:#ff6b35;color:#fff;border:none;border-radius:20px;font-size:12.5px;font-weight:800;cursor:pointer;flex-shrink:0">📤 Flyer rápido</button>
-      <button id="prod-view-btn" onclick="toggleProdView()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text3);border-radius:20px;padding:6px 10px;font-size:16px;cursor:pointer;line-height:1" title="Cambiar vista">⊞</button>
-      <button id="prod-mas-btn" type="button" onclick="prodMasAbrir()" aria-label="Más opciones" title="Más opciones" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:20px;padding:4px 12px;font-size:20px;font-weight:900;cursor:pointer;line-height:1.1;flex-shrink:0">&#8943;</button>
+      <button id="prod-view-btn" onclick="toggleProdView()" title="Cambiar vista">⊞</button>
+      <button id="prod-mas-btn" type="button" onclick="prodMasAbrir()" aria-label="Más opciones" title="Más opciones" style="font-weight:900">⋯</button>
       <button id="prod-view-btn-fixed" onclick="toggleProdView()" style="display:none;position:fixed;bottom:calc(var(--nav-h) + 80px);right:16px;z-index:20;width:44px;height:44px;border-radius:50%;background:var(--surface);border:2px solid var(--border);color:var(--text3);font-size:18px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3)">⊞</button>
     </div>
     <div id="flyer-rapido-bar" style="display:none;padding:8px 12px;background:#fff3e0;border-radius:10px;margin-bottom:6px;align-items:center;gap:8px;flex-wrap:wrap">
@@ -1793,12 +1823,13 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <button onclick="cancelarFlyerRapido()" style="padding:6px 10px;background:#fff;border:1px solid #ccc;border-radius:8px;font-size:13px;cursor:pointer">✕ Cancelar</button>
     </div>
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
-      <div id="prod-cat-chips" style="display:flex;flex-wrap:wrap;gap:6px;flex:1;padding:2px 0">
-        <div class="chip" id="chip-noprice" onclick="setPF('notienda',this)">⚫ Ocultos</div>
-        <div class="chip" id="chip-sinstock" onclick="setPF('sinstock',this)">🟠 No disponibles</div>
-        <div class="chip" id="chip-flyer" onclick="setPF('flyer',this)">📢 Flyer</div>
-        <div class="chip" id="chip-tienda" onclick="setPF('tienda',this)">👁️ Tienda</div>
-        <div class="chip" id="chip-oferta" onclick="setPF('oferta',this)">🔥 Oferta</div>
+      <div id="prod-cat-chips">
+        <div class="chip active" id="chip-all" onclick="setPF('all',this)"><span>📋 Todos</span><b id="pfn-all"></b></div>
+        <div class="chip" id="chip-tienda" onclick="setPF('tienda',this)"><span>🟢 En venta</span><b id="pfn-tienda"></b></div>
+        <div class="chip" id="chip-sinstock" onclick="setPF('sinstock',this)"><span>🟠 No disp.</span><b id="pfn-sinstock"></b></div>
+        <div class="chip" id="chip-noprice" onclick="setPF('notienda',this)"><span>⚫ Ocultos</span><b id="pfn-notienda"></b></div>
+        <div class="chip" id="chip-oferta" onclick="setPF('oferta',this)"><span>🔥 Oferta</span><b id="pfn-oferta"></b></div>
+        <div class="chip" id="chip-flyer" onclick="setPF('flyer',this)"><span>📢 Flyer</span><b id="pfn-flyer"></b></div>
       </div>
     </div>
     <div id="prod-bulk-bar" style="display:none;gap:6px;flex-wrap:wrap;padding:6px 0">
@@ -2284,11 +2315,12 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 
 </div>
 
-<nav class="bottom-nav">
+<nav class="bottom-nav nav5">
   <button class="nav-tab active" id="nav-dashboard" onclick="showPage('dashboard')"><span class="ni">&#127968;</span><span>Inicio</span></button>
-  <button class="nav-tab" id="nav-compras" onclick="showPage('compras')" style="position:relative"><span class="ni">&#128717;</span><span>Compras</span><span class="nav-badge" id="nbadge" style="display:none">0</span></button>
-  <button class="nav-tab" id="nav-proveedores" onclick="showPage('proveedores')"><span class="ni">&#127981;</span><span>Proveed.</span></button>
-  <button class="nav-tab" id="nav-stock" onclick="showPage('stock')"><span class="ni">&#128200;</span><span>Stock</span><span class="nav-badge" id="stock-badge" style="display:none">0</span></button>
+  <button class="nav-tab" id="nav-ventas" onclick="showPage('facturas')"><span class="ni">&#129534;</span><span>Ventas</span></button>
+  <button class="nav-tab" id="nav-productos" onclick="showPage('productos')"><span class="ni">&#128230;</span><span>Productos</span><span class="nav-badge" id="stock-badge" style="display:none">0</span></button>
+  <button class="nav-tab" id="nav-compras" onclick="showPage('compras')"><span class="ni">&#128717;</span><span>Compras</span><span class="nav-badge" id="nbadge" style="display:none">0</span></button>
+  <button class="nav-tab" id="nav-tienda" onclick="showPage('tienda')"><span class="ni">&#127978;</span><span>Tienda</span></button>
 </nav>
 
 <button class="fab" onclick="handleAdd()">+</button>
@@ -4627,6 +4659,14 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.62', f:'13/12/2026', t:[
+    'App ordenada por sectores. Barra de abajo: Inicio · Ventas · Productos · Compras · Tienda.',
+    'Cada sector tiene sus pestañas arriba, todas del mismo tamaño: Ventas (Facturas, Clientes, Reparto), Productos (Catálogo, Stock), Compras (Lista, Compras, Proveedores, Comparador).',
+    'Nuevo sector Tienda: abrir/cerrar, compartir link, ver como cliente, Ofertas, Relámpago, Flyer, Flyer rápido, Banners, Niveles y Ajustes de la tienda. La tarjeta de la tienda salió de Inicio.',
+    'Productos: buscador solo, una fila con Categoría, Orden, vista y ⋯, y los filtros en una grilla con la cantidad de cada uno (Todos, En venta, No disp., Ocultos, Oferta, Flyer). "En venta" ya no incluye los No disponibles.',
+    'Flyer rápido pasó a Tienda y al menú ⋯. Se sacó el botón amarillo "+ Producto" (queda el + redondo).',
+    'Arreglo: volver el desplegable de Categoría a "Categoría..." ya no da error.'
+  ]},
   {v:'4.22.61', f:'13/12/2026', t:[
     'Tienda: en los productos con el stock visible, el cliente ya no puede pedir más de lo que queda. Cuando se acaba, el producto pasa solo a "No disponible" en la tienda (sin cambiar su estado en la app).',
     'El stock se descuenta en la nube en el momento del pedido, aunque tu app esté cerrada: el siguiente cliente ve lo que queda de verdad. Si dos piden lo último a la vez, el segundo recibe un aviso y ajusta su carrito.',
@@ -5090,6 +5130,43 @@ function avisoNuevaVersion() {
     }
   } catch(e) {}
 }
+// 4.22.62: a que sector de la barra inferior pertenece cada pantalla
+const _SECTOR_DE = {dashboard:'dashboard', estadisticas:'dashboard', facturas:'ventas', clientes:'ventas', 'cli-detalle':'ventas', productos:'productos', stock:'productos', 'prod-historial':'productos', grupos:'productos', compras:'compras', proveedores:'compras', 'prov-detalle':'compras', tienda:'tienda'};
+// Pestañas de cada sector: [destino, icono, nombre]
+const _SEC_TABS = {
+  ventas: [['facturas','🧾','Facturas'], ['clientes','🤝','Clientes'], ['reparto','🚚','Reparto']],
+  productos: [['productos','📦','Catálogo'], ['stock','📊','Stock']],
+  compras: [['lista','📝','Lista'], ['historial','🛍️','Compras'], ['proveedores','🏭','Proveedores'], ['comparador','⚖️','Comparador']]
+};
+const _SEC_PAGINAS = {facturas:'ventas', clientes:'ventas', productos:'productos', stock:'productos', compras:'compras', proveedores:'compras'};
+function _secActivo(pagina) {
+  if(pagina !== 'compras') return pagina;
+  const v = function(id){ const e = document.getElementById(id); return e && e.style.display !== 'none'; };
+  return v('comp-lista') ? 'lista' : (v('comp-comp') ? 'comparador' : 'historial');
+}
+function _secTabsRender() {
+  Object.keys(_SEC_PAGINAS).forEach(function(pg) {
+    const page = document.getElementById('page-' + pg); if(!page) return;
+    let bar = page.querySelector(':scope > .sec-tabs');
+    if(!bar) { bar = document.createElement('div'); bar.className = 'sec-tabs'; page.insertBefore(bar, page.firstChild); }
+    const act = _secActivo(pg);
+    bar.innerHTML = _SEC_TABS[_SEC_PAGINAS[pg]].map(function(t) {
+      return '<button type="button" class="sec-tab' + (t[0] === act ? ' on' : '') + '" onclick="secIr(\'' + t[0] + '\')"><span class="si">' + t[1] + '</span><span>' + t[2] + '</span></button>';
+    }).join('');
+  });
+}
+function secIr(d) {
+  if(d === 'reparto') { abrirReparto(); return; }
+  if(d === 'lista' || d === 'historial' || d === 'comparador') {
+    if(S.page !== 'compras') showPage('compras');
+    const i = {historial:0, comparador:1, lista:2}[d];
+    const t = document.querySelectorAll('#page-compras > .tabs .tab')[i];
+    if(t) swCompTab(d, t);
+    _secTabsRender();
+    return;
+  }
+  showPage(d);
+}
 function showPage(p) {
   const _pgPrev = S.page;
   try { if(S.page === 'stock' && p !== 'stock' && typeof _srPendCant === 'function' && _srPendCant() > 0) { if(!confirm('Tenés cambios de ➖/➕ sin guardar. ¿Salir sin guardar?')) return; _srPendLimpiar(); } } catch(e) {}
@@ -5098,20 +5175,22 @@ function showPage(p) {
   const pageEl = document.getElementById('page-'+p);
   pageEl.classList.add('active');
   if(['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto'].includes(p)) pageEl.style.display='flex';
-  const navEl = document.getElementById('nav-'+p);
+  const navEl = document.getElementById('nav-'+(_SECTOR_DE[p] || p));
   if(navEl) navEl.classList.add('active');
   S.page = p;
   try { _pcSideActualizar(p); } catch(e) {}
+  try { _secTabsRender(); } catch(e) {}
+  if(p==='tienda') { try{ updTiendaModoUI(); }catch(e){} }
   // History API for Android back button
   if(window.history && !window._historyNav) history.pushState({page:p}, '', '');
-  const L = {dashboard:'+ Nuevo',facturas:'+ Factura',productos:'+ Producto',clientes:'+ Cliente',compras:'+ Compra',proveedores:'+ Proveedor',stock:'','cli-detalle':'','prov-detalle':'','prod-historial':'','nueva-factura':'','resumen-factura':'','nueva-compra':'','resumen-compra':'','reparto':'','cobrar-reparto':'','grupos':'','config':''};
+  const L = {tienda:'',dashboard:'+ Nuevo',facturas:'+ Factura',productos:'',clientes:'+ Cliente',compras:'+ Compra',proveedores:'+ Proveedor',stock:'','cli-detalle':'','prov-detalle':'','prod-historial':'','nueva-factura':'','resumen-factura':'','nueva-compra':'','resumen-compra':'','reparto':'','cobrar-reparto':'','grupos':'','config':''};
   document.getElementById('btn-add').textContent = L[p] !== undefined ? L[p] : '+ Nuevo';
   const btnAdd = document.getElementById('btn-add');
   const hideBtn = ['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
   const emptyBtn = (L[p]==='');
   if(btnAdd) btnAdd.style.display = (hideBtn||emptyBtn) ? 'none' : '';
   const fab = document.querySelector('.fab');
-  const showFab = !['stock','cli-detalle','prov-detalle','prod-historial','prod-historial','grupos','nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
+  const showFab = !['tienda','stock','cli-detalle','prov-detalle','prod-historial','prod-historial','grupos','nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
   if(fab) fab.style.display = showFab ? 'flex' : 'none';
   const nav = document.querySelector('.bottom-nav');
   if(nav) nav.style.display = ['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto'].includes(p) ? 'none' : '';
@@ -5691,7 +5770,6 @@ function activarFlyerRapido() {
   window._flyerRapidoActivo = true;
   window._flyerRapidoSeleccion = new Set();
   document.getElementById('flyer-rapido-bar').style.display = 'flex';
-  document.getElementById('btn-flyer-rapido').style.display = 'none';
   document.getElementById('flyer-rapido-count').textContent = '0 seleccionados — tocá los productos';
   renderProds(document.getElementById('prod-search').value);
   toast('Tocá los productos para incluirlos en el flyer');
@@ -5701,7 +5779,6 @@ function cancelarFlyerRapido() {
   window._flyerRapidoActivo = false;
   window._flyerRapidoSeleccion = new Set();
   document.getElementById('flyer-rapido-bar').style.display = 'none';
-  document.getElementById('btn-flyer-rapido').style.display = '';
   renderProds(document.getElementById('prod-search').value);
 }
 
@@ -5726,7 +5803,6 @@ function generarFlyerRapido() {
   window._flyerRapidoActivo = false;
   window._flyerRapidoSeleccion = new Set();
   document.getElementById('flyer-rapido-bar').style.display = 'none';
-  document.getElementById('btn-flyer-rapido').style.display = '';
   renderProds(document.getElementById('prod-search').value);
   // Generar flyer con los productos seleccionados
   confirmarGenerarFlyer(0, null, prods);
@@ -7017,22 +7093,22 @@ function toggleProdView() {
   renderProds(document.getElementById('prod-search').value);
 }
 function setPF(f,el) {
-  if(pf === f) {
-    // Toggle off — volver a todos
-    pf = 'all';
-    document.querySelectorAll('#prod-cat-chips .chip').forEach(c=>c.classList.remove('active'));
-  } else {
-    pf=f;
-    document.querySelectorAll('#prod-cat-chips .chip').forEach(c=>c.classList.remove('active'));
-    if(el) el.classList.add('active');
-  }
+  // 4.22.62: uno marcado a la vez; tocar el marcado (o "Todos") vuelve a Todos
+  pf = (pf === f || f === 'all') ? 'all' : f;
+  const sel = document.getElementById('prod-cat-filter'); if(sel && pf !== 'all') sel.value = '';
+  _pfMarcar();
   renderProds(document.getElementById('prod-search').value);
 }
 function setPFCat(cat) {
   pf = cat ? 'cat:'+cat : 'all';
-  document.querySelectorAll('#prod-cat-chips .chip').forEach(c=>c.classList.remove('active'));
-  if(!cat) document.getElementById('chip-all').classList.add('active');
+  _pfMarcar();
   renderProds(document.getElementById('prod-search').value);
+}
+function _pfMarcar() {
+  const ids = {all:'chip-all', tienda:'chip-tienda', sinstock:'chip-sinstock', notienda:'chip-noprice', oferta:'chip-oferta', flyer:'chip-flyer'};
+  document.querySelectorAll('#prod-cat-chips .chip').forEach(function(c){ c.classList.remove('active'); });
+  const el = document.getElementById(ids[pf] || 'chip-all');
+  if(el && !(pf && pf.indexOf('cat:') === 0)) el.classList.add('active');
 }
 function initProdScroll() {
   const page = document.getElementById('page-productos');
@@ -7115,10 +7191,16 @@ function renderProds(q) {
     }
   }
   if(q) list = list.filter(p => p.name.toLowerCase().includes(q)||(p.category||'').toLowerCase().includes(q)||(p.marca||'').toLowerCase().includes(q));
+  // 4.22.62: cantidad debajo de cada filtro (sobre lo que se esta buscando)
+  try {
+    const _n = {all: list.length, tienda: 0, sinstock: 0, notienda: 0, oferta: 0, flyer: 0};
+    list.forEach(function(p){ if(p.visible === false) _n.notienda++; else if(p.sinStockManual) _n.sinstock++; else _n.tienda++; if(p.oferta) _n.oferta++; if(p.enFlyer) _n.flyer++; });
+    Object.keys(_n).forEach(function(k){ const e = document.getElementById('pfn-' + k); if(e) e.textContent = _n[k]; });
+  } catch(e) {}
   if(pf==='notienda') list = list.filter(p=>p.visible===false);
   else if(pf==='sinstock') list = list.filter(p=>!!p.sinStockManual && p.visible!==false);
   else if(pf==='flyer') list = list.filter(p=>!!p.enFlyer);
-  else if(pf==='tienda') list = list.filter(p=>p.visible!==false);
+  else if(pf==='tienda') list = list.filter(p=>p.visible!==false && !p.sinStockManual);   // 4.22.62: En venta (sin los No disponibles)
   else if(pf==='oferta') list = list.filter(p=>!!p.oferta);
   else if(pf && pf.startsWith('cat:')) { const cat=pf.slice(4); list=list.filter(p=>(p.category||p.marca||'').trim()===cat); }
   // Ordenar
@@ -12424,7 +12506,7 @@ document.getElementById('page-compras').addEventListener('click', function(e){
   else if(el.dataset.action==='verFacturaCompra') { e.stopPropagation(); verFacturaCompra(el.dataset.id); }
   else if(el.dataset.action==='agregarFacturaCompra') { e.stopPropagation(); agregarFacturaCompraClick(el.dataset.id); }
 });
-function swCompTab(tab,el){document.querySelectorAll('#page-compras .tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');document.getElementById('comp-hist').style.display=tab==='historial'?'':'none';document.getElementById('comp-comp').style.display=tab==='comparador'?'':'none';document.getElementById('comp-lista').style.display=tab==='lista'?'':'none';document.getElementById('comp-hist-search-wrap').style.display=tab==='historial'?'':'none';if(tab==='comparador')renderComp();if(tab==='lista')renderListaCompras();}
+function swCompTab(tab,el){setTimeout(function(){ try{ _secTabsRender(); }catch(e){} },0);document.querySelectorAll('#page-compras .tab').forEach(t=>t.classList.remove('active'));el.classList.add('active');document.getElementById('comp-hist').style.display=tab==='historial'?'':'none';document.getElementById('comp-comp').style.display=tab==='comparador'?'':'none';document.getElementById('comp-lista').style.display=tab==='lista'?'':'none';document.getElementById('comp-hist-search-wrap').style.display=tab==='historial'?'':'none';if(tab==='comparador')renderComp();if(tab==='lista')renderListaCompras();}
 
 function renderComp(q){q=(q||'').toLowerCase();const el=document.getElementById('comp-list');const map={};S.compras.forEach(c=>c.items.forEach(item=>{if(!item.prodId||!item.cost)return;if(!map[item.prodId])map[item.prodId]=[];map[item.prodId].push({provName:c.provName,cost:item.cost,date:c.date});}));let ents=Object.entries(map);if(q)ents=ents.filter(([pid])=>{const p=S.products.find(x=>x.id===pid);return p&&p.name.toLowerCase().includes(q);});if(!ents.length){el.innerHTML='<div class="empty"><div class="ei">&#128269;</div><h3>Sin datos</h3><p>Registra compras para comparar precios</p></div>';return;}el.innerHTML=ents.map(([pid,purchases])=>{const prod=S.products.find(p=>p.id===pid);if(!prod)return'';const bp={};purchases.forEach(p=>{if(!bp[p.provName]||p.date>bp[p.provName].date)bp[p.provName]=p;});const pl=Object.entries(bp).sort((a,b)=>a[1].cost-b[1].cost);const mn=pl[0]?pl[0][1].cost:0;return'<div class="card" style="margin-bottom:10px"><div style="padding:12px 14px;border-bottom:1px solid var(--border)"><div style="font-weight:700;font-size:14px">'+(prod.emoji||'&#128230;')+' '+prod.name+'</div><div style="font-size:13px;color:var(--text3);margin-top:2px">Venta: <span style="color:var(--accent)">$'+prod.price.toFixed(2)+'</span> - Costo actual: $'+prod.cost.toFixed(2)+'</div></div>'+pl.map(([pn,d],i)=>'<div style="display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--border)"><div style="font-size:18px">'+(i===0?'&#127945;':i===1?'&#127946;':'&#127947;')+'</div><div style="flex:1"><div style="font-size:15px;font-weight:600">'+pn+'</div><div style="font-size:13px;color:var(--text3)">'+fmtDate(d.date)+'</div></div><div style="text-align:right"><div style="font-family:Inter,sans-serif;font-weight:800;font-size:15px;color:'+(d.cost===mn?'var(--green)':'var(--text)')+'">$'+d.cost.toFixed(2)+'</div>'+(d.cost>mn?'<div style="font-size:12px;color:var(--accent3)">+$'+(d.cost-mn).toFixed(2)+' mas caro</div>':'<div style="font-size:12px;color:var(--green)">Mas barato</div>')+'</div></div>').join('')+'</div>';}).join('');}
 function fmtDate(s){if(!s)return'';const[y,m,d]=s.split('-');const ms=['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic'];return d+' '+ms[parseInt(m)-1]+' '+y;}
@@ -14317,8 +14399,8 @@ document.addEventListener('focusout', function() { setTimeout(_kbAjustar, 60); }
 // Se activa solo (body.pc) cuando la ventana mide >= 900px de ancho y no es la tienda. Todo el CSS de PC cuelga de body.pc:
 // sin esa clase (celular) la pantalla es la de siempre. Al achicar la ventana la clase se saca sola.
 const _PC_MIN = 900;
-const _PC_LABEL = {dashboard:'Inicio',facturas:'Facturas',compras:'Compras',productos:'Productos',clientes:'Clientes',stock:'Stock',proveedores:'Proveedores',estadisticas:'Estadísticas',reparto:'Reparto',config:'Configuración','nueva-factura':'Nueva factura','resumen-factura':'Resumen de la factura','nueva-compra':'Nueva compra','resumen-compra':'Resumen de la compra','cobrar-reparto':'Cobrar','cli-detalle':'Cliente','prov-detalle':'Proveedor','prod-historial':'Historial del producto',grupos:'Grupos',suscripcion:'Suscripción',exportar:'Exportar'};
-const _PC_ACTIVO = {dashboard:'dashboard',facturas:'facturas','nueva-factura':'facturas','resumen-factura':'facturas',compras:'compras','nueva-compra':'compras','resumen-compra':'compras',productos:'productos','prod-historial':'productos',grupos:'productos',clientes:'clientes','cli-detalle':'clientes',stock:'stock',proveedores:'proveedores','prov-detalle':'proveedores',estadisticas:'estadisticas',reparto:'reparto','cobrar-reparto':'reparto',config:'config',suscripcion:'config',exportar:'config'};
+const _PC_LABEL = {tienda:'Tienda',dashboard:'Inicio',facturas:'Facturas',compras:'Compras',productos:'Productos',clientes:'Clientes',stock:'Stock',proveedores:'Proveedores',estadisticas:'Estadísticas',reparto:'Reparto',config:'Configuración','nueva-factura':'Nueva factura','resumen-factura':'Resumen de la factura','nueva-compra':'Nueva compra','resumen-compra':'Resumen de la compra','cobrar-reparto':'Cobrar','cli-detalle':'Cliente','prov-detalle':'Proveedor','prod-historial':'Historial del producto',grupos:'Grupos',suscripcion:'Suscripción',exportar:'Exportar'};
+const _PC_ACTIVO = {tienda:'tienda',dashboard:'dashboard',facturas:'facturas','nueva-factura':'facturas','resumen-factura':'facturas',compras:'compras','nueva-compra':'compras','resumen-compra':'compras',productos:'productos','prod-historial':'productos',grupos:'productos',clientes:'clientes','cli-detalle':'clientes',stock:'stock',proveedores:'proveedores','prov-detalle':'proveedores',estadisticas:'estadisticas',reparto:'reparto','cobrar-reparto':'reparto',config:'config',suscripcion:'config',exportar:'config'};
 function _pcOn() {
   try { return !!(window.matchMedia && window.matchMedia('(min-width:' + _PC_MIN + 'px)').matches && !esTiendaURL()); } catch(e) { return false; }
 }
@@ -16524,6 +16606,16 @@ function getTiendaModo() {
   return S.tiendaModo || 'abierta';
 }
 
+// 4.22.62: accesos del sector Tienda
+function tdaIr(d) {
+  if(d === 'ofertas') { showPage('productos'); pf = ''; setPF('oferta', document.getElementById('chip-oferta')); return; }
+  if(d === 'flyer-rapido') { showPage('productos'); try { activarFlyerRapido(); } catch(e) {} return; }
+  if(d === 'niveles') { showPage('estadisticas'); try { setEstTab('niveles', document.getElementById('est-tab-niveles')); } catch(e) {} return; }
+  if(d === 'banners' || d === 'ajustes') {
+    showPage('config'); cfgSecAbrir('negocio');
+    if(d === 'banners') setTimeout(function(){ const b = document.getElementById('banners-list'); if(b) b.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 150);
+  }
+}
 function setTiendaModo(modo) {
   S.tiendaModo = modo;
   save(['tiendaModo'], true);
@@ -20151,6 +20243,7 @@ function cfgSecAbrir(k) {
         + '<span style="flex:1"><span style="display:block;font-size:15.5px;font-weight:800">' + t + '</span><span style="display:block;font-size:12.5px;color:var(--text3);margin-top:2px">' + sub + '</span></span></button>';
     };
     o.innerHTML = '<div style="width:100%;background:var(--bg,#f0f4ff);border-radius:20px 20px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom))"><div style="width:44px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 14px"></div>'
+      + fila('✂️', 'Flyer rápido', 'Elegí productos tocándolos y armá un flyer', 'prodMasCerrar();activarFlyerRapido()')
       + fila('📥', 'Importar productos', 'Desde una planilla de Excel o CSV', 'prodMasCerrar();impAbrir()')
       + (window.impHaySnap() ? fila('↩️', 'Deshacer última importación', 'Saca los productos cargados y vuelve los precios anteriores', 'prodMasCerrar();impDeshacer()') : '')
       + '</div>';
