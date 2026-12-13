@@ -1842,6 +1842,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <button onclick="prodBulkTog('oferta')" id="pb-ofe" style="font-size:12px;font-weight:700;padding:6px 10px;border-radius:20px;border:none;cursor:pointer;background:var(--surface2);color:var(--text)">🔥 ...</button>
     </div>
     <div class="prod-grid" id="prod-grid"></div>
+    <button type="button" id="prod-mas" onclick="_prodMas()" style="display:none;width:100%;margin:12px 0 4px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:14px;font-weight:700;cursor:pointer">Ver más productos</button>
     <button id="prod-scroll-top" onclick="document.getElementById('page-productos').scrollTo({top:0,behavior:'smooth'})" style="display:none;position:fixed;bottom:calc(var(--nav-h) + 16px);left:16px;z-index:20;width:44px;height:44px;border-radius:50%;background:var(--accent);color:#fff;border:none;font-size:20px;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.3);align-items:center;justify-content:center">↑</button>
   </div>
 
@@ -4662,6 +4663,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.64', f:'13/12/2026', t:[
+    'La app responde más rápido: Productos dibuja los productos de a 60 y suma más a medida que bajás, y Compras muestra las últimas 50 compras con un botón "Ver compras anteriores". La búsqueda y los filtros siguen buscando en todo.',
+  ]},
   {v:'4.22.63', f:'13/12/2026', t:[
     'Productos → nueva pestaña Categorías: cada categoría con su cantidad de productos y un interruptor "En la tienda". Apagarla la saca de la tienda sin cambiar el estado de sus productos; al prenderla vuelve todo como estaba.',
     'Renombrar y unir categorías (por ejemplo "Bedidas" con "Bebidas"). La app avisa cuando dos nombres son casi iguales.',
@@ -7179,6 +7183,7 @@ function renderProds(q) {
   try{ _subioCardRender(); }catch(e){}   // 4.22.59
   setTimeout(_refrescarListaSiVisible, 0);  // mantener la lista de compras al dia
   const grid = document.getElementById('prod-grid');
+  try{ document.getElementById('prod-mas').style.display='none'; _prodPag.lista = []; }catch(e){}
   let list = [...S.products];
   try{renderProdCatChips();}catch(e){}
   try{initProdScroll();}catch(e){}
@@ -7309,7 +7314,7 @@ function renderProds(q) {
     grid.style.gap = '';
   }
 
-  grid.innerHTML = list.map(p => {
+  const _cardHtml = (p) => {
     const low = p.stock<=p.minStock;
     const pid = p.id;
 
@@ -7413,7 +7418,45 @@ function renderProds(q) {
         '<div class="qe-panel" id="qe-'+pid+'">', _qeCamposHtml(p), '</div>',
       '</div>'
     ].join('');
-  }).join('');
+  };
+  // 4.22.64: con muchos productos se dibujan de a tandas (60) y se agregan al bajar.
+  // Si se vuelve a dibujar con el mismo filtro/busqueda/orden/vista, se mantiene lo que ya estaba
+  // dibujado (no salta el scroll al editar un producto de mas abajo).
+  const _key = [pf, q, sort, prodView].join('|');
+  if(_key !== _prodPag.key) { _prodPag.key = _key; _prodPag.n = _PROD_TANDA; }
+  _prodPag.lista = list; _prodPag.fn = _cardHtml;
+  const _n0 = Math.min(list.length, Math.max(_prodPag.n, _PROD_TANDA));
+  _prodPag.n = _n0;
+  grid.innerHTML = list.slice(0, _n0).map(_cardHtml).join('');
+  _prodMasUI();
+}
+var _PROD_TANDA = 60;
+var _prodPag = {key: null, n: _PROD_TANDA, lista: [], fn: null, obs: null};
+function _prodMasUI() {
+  const b = document.getElementById('prod-mas');
+  if(!b) return;
+  const resta = _prodPag.lista.length - _prodPag.n;
+  if(resta > 0) {
+    b.style.display = '';
+    b.textContent = 'Ver más productos (' + resta + ')';
+    if(!_prodPag.obs && 'IntersectionObserver' in window) {
+      try {
+        _prodPag.obs = new IntersectionObserver(function(es) {
+          if(es.some(function(e){ return e.isIntersecting; }) && S.page === 'productos' && b.style.display !== 'none') _prodMas();
+        }, {root: document.getElementById('page-productos'), rootMargin: '0px 0px 900px 0px'});
+        _prodPag.obs.observe(b);
+      } catch(e) {}
+    }
+  } else b.style.display = 'none';
+}
+function _prodMas() {
+  const grid = document.getElementById('prod-grid');
+  if(!grid || !_prodPag.fn) return;
+  const desde = _prodPag.n, hasta = Math.min(_prodPag.lista.length, desde + _PROD_TANDA);
+  if(hasta <= desde) { _prodMasUI(); return; }
+  grid.insertAdjacentHTML('beforeend', _prodPag.lista.slice(desde, hasta).map(_prodPag.fn).join(''));
+  _prodPag.n = hasta;
+  _prodMasUI();
 }
 
 // 4.22.25: en modo Flyer rapido, tocar cualquier parte de la ficha la marca (antes en vista lista solo respondia el lapiz)
@@ -12323,7 +12366,13 @@ function renderComps(){
   if(!lista.length){el.innerHTML='<div class="empty"><div class="ei">🔍</div><h3>Sin resultados</h3><p>No hay compras de ese proveedor</p></div>';return;}
   const bd={};
   lista.forEach(c=>{if(!bd[c.date])bd[c.date]=[];bd[c.date].push(c);});
-  el.innerHTML=Object.entries(bd).sort((a,b)=>b[0].localeCompare(a[0])).map(([date,cs])=>
+  // 4.22.64: se muestran las compras mas recientes de a 50 (dias completos) con "Ver mas".
+  if(q !== _compPag.q) { _compPag.q = q; _compPag.n = 50; }
+  const _dias = Object.entries(bd).sort((a,b)=>b[0].localeCompare(a[0]));
+  const _vis = []; let _cant = 0;
+  for(const d of _dias) { if(_cant >= _compPag.n) break; _vis.push(d); _cant += d[1].length; }
+  const _resta = lista.length - _cant;
+  el.innerHTML=_vis.map(([date,cs])=>
     '<div style="font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:1px;font-weight:600;margin:12px 0 6px">'+fmtDate(date)+'</div>'
     +'<div class="card" style="margin-bottom:0">'
     +cs.map(c=>'<div class="list-item" style="flex-wrap:wrap;gap:6px">'
@@ -12339,8 +12388,10 @@ function renderComps(){
       +'</div>'
       +'</div>').join('')
     +'</div>'
-  ).join('');
+  ).join('')
+  + (_resta > 0 ? '<button type="button" onclick="_compPag.n+=50;renderComps()" style="width:100%;margin:14px 0 4px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:14px;font-weight:700;cursor:pointer">Ver compras anteriores (' + _resta + ')</button>' : '');
 }
+var _compPag = {q: null, n: 50};
 
 // ===== DETALLE DE COMPRA (solo lectura) =====
 // Tocar una compra en el historial abre esta vista: proveedor, fecha, cada
