@@ -60,7 +60,7 @@
 <!-- Firebase SDK -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js";
-  import { getFirestore, doc, setDoc, getDoc, getDocs, collection, writeBatch, deleteDoc, onSnapshot, query, where, Timestamp, serverTimestamp, getCountFromServer } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
+  import { getFirestore, doc, setDoc, getDoc, getDocs, collection, writeBatch, deleteDoc, onSnapshot, query, where, Timestamp, serverTimestamp, getCountFromServer, runTransaction } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js";
   import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged, signOut, deleteUser, reauthenticateWithPopup } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js";
   import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, listAll } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js";
   import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js";
@@ -710,7 +710,85 @@
     if(!Array.isArray(c.prods) || !c.prods.length) return null;
     const r = { products: c.prods, __catalogo: { cig: c.cig || [], tel6: !!c.tel6, sub: c.sub || null, rel: c.rel || null } };
     if(cfgSnap.exists()) Object.assign(r, cfgSnap.data());
+    // 4.22.61: stock en vivo (lo que queda de verdad, descontados los pedidos de la tienda aunque la app este cerrada)
+    if(!_bizUid) {
+      try {
+        const sn = await Promise.race([getDocs(v2col('stock')), new Promise(function(res){ setTimeout(function(){ res(null); }, 3500); })]);
+        if(sn) {
+          const m = {}; sn.docs.forEach(function(d){ const x = d.data() || {}; if(typeof x.q === 'number') m[d.id] = x.q; });
+          r.products.forEach(function(o){
+            if(!(o.id in m) || (o.variantes && o.variantes.length)) return;
+            o.stkQ = m[o.id];
+            o.stockVis = Math.max(0, Math.floor(m[o.id]));
+            let paso = 1; try { paso = stepDe(o); } catch(e) {}
+            if(m[o.id] < paso) { o.sinStockManual = true; o.agotado = true; }
+          });
+        }
+      } catch(e) { console.warn('Tienda: stock en vivo no disponible', e); }
+    }
     return r;
+  };
+  // 4.22.61: la tienda guarda el pedido y descuenta el stock EN EL MISMO MOMENTO (transaccion).
+  // Si no alcanza, no guarda nada y avisa cuanto queda. Las reglas de Firestore solo dejan restar
+  // lo de un pedido que se crea en esa misma operacion.
+  window._fbTiendaPedidoStock = async function(inv, cant) {
+    return runTransaction(db, async function(tx) {
+      const invRef = v2doc('invoices', inv.id);
+      const pids = Object.keys(cant);
+      const refs = pids.map(function(pid){ return v2doc('stock', pid); });
+      const snaps = [];
+      for(const rf of refs) snaps.push(await tx.get(rf));
+      const ya = await tx.get(invRef);
+      if(ya.exists()) return 'ya';   // reintento de un pedido que ya se habia guardado
+      const faltan = [];
+      snaps.forEach(function(sx, i){ if(!sx.exists()) return; const q = sx.data().q; if(typeof q === 'number' && q < cant[pids[i]]) faltan.push({ pid: pids[i], q: q }); });
+      if(faltan.length) { const e = new Error('SIN_STOCK'); e.code = 'SIN_STOCK'; e.faltan = faltan; throw e; }
+      tx.set(invRef, conMod(inv));
+      snaps.forEach(function(sx, i){
+        if(!sx.exists()) return;
+        const d = sx.data(); if(typeof d.q !== 'number') return;
+        const pend = Object.assign({}, d.pend || {}); pend[inv.id] = cant[pids[i]];
+        tx.update(refs[i], { q: d.q - cant[pids[i]], pend: pend, ult: inv.id });
+      });
+      return 'ok';
+    });
+  };
+  // 4.22.61: la app (duenos) publica el stock de los productos con stock visible.
+  // objetivo = { prodId: stock calculado }; conocidas = Set de ids de facturas que esta app ya tiene.
+  // Lo pedido en la tienda que la app todavia no bajo (pend) se sigue restando.
+  window._fbStockSync = async function(objetivo, conocidas) {
+    if(_bizUid) return null;
+    const sn = await getDocs(v2col('stock'));
+    if(sn.metadata && sn.metadata.fromCache) throw new Error('Datos de cache (sin conexion)');
+    const nube = {}; sn.docs.forEach(function(d){ nube[d.id] = d.data() || {}; });
+    const r2 = function(x){ return Math.round(x * 100) / 100; };
+    const calc = function(pid, d) {
+      const pend = {}, desc = [];
+      const p0 = (d && d.pend && typeof d.pend === 'object') ? d.pend : {};
+      Object.keys(p0).forEach(function(k){ if(conocidas.has(k)) return; pend[k] = Number(p0[k]) || 0; desc.push(k); });
+      return { pend: pend, desc: desc };
+    };
+    const qDe = function(pid, pend){ let resta = 0; Object.keys(pend).forEach(function(k){ resta += pend[k]; }); return Math.max(0, r2(objetivo[pid] - resta)); };
+    const igual = function(d, pend, q) { return !!(d && d.q === q && d.pend && typeof d.pend === 'object' && Object.keys(d.pend).length === Object.keys(pend).length); };
+    let esc = 0, bor = 0;
+    for(const pid of Object.keys(objetivo)) {
+      const c0 = calc(pid, nube[pid]);
+      if(!c0.desc.length && igual(nube[pid], c0.pend, qDe(pid, c0.pend))) continue;
+      const escribio = await runTransaction(db, async function(tx) {
+        const ref = v2doc('stock', pid);
+        const sx = await tx.get(ref);
+        const d = sx.exists() ? sx.data() : null;
+        const c = calc(pid, d);
+        for(const k of c.desc) { const fs = await tx.get(v2doc('invoices', k)); if(!fs.exists()) delete c.pend[k]; }   // pedido borrado
+        const q = qDe(pid, c.pend);
+        if(igual(d, c.pend, q)) return false;
+        tx.set(ref, { q: q, pend: c.pend, ult: (d && d.ult) || '', ts: Date.now() });
+        return true;
+      });
+      if(escribio) esc++;
+    }
+    for(const pid of Object.keys(nube)) { if(!(pid in objetivo)) { await deleteDoc(v2doc('stock', pid)); bor++; } }
+    return { esc: esc, bor: bor };
   };
   window._fbPublicarCatalogo = async function(cat) {
     await setDoc(v2doc('meta', 'catalogo'), Object.assign({}, cat, { t: serverTimestamp() }));
@@ -768,10 +846,23 @@
   // pedido (factura) y su ficha de cliente. No toca productos, config ni nada mas
   // (las reglas de Firestore no se lo permiten, y no hace falta: el stock se
   // recalcula solo cuando el negocio abre la app).
-  window._fbTiendaGuardarPedido = async function(inv, cliNuevo) {
-    if(cliNuevo) await setDoc(v2doc('clients', cliNuevo.id), conMod(cliNuevo));
+  window._fbTiendaGuardarPedido = async function(inv, cliNuevo, cantStock) {
+    if(cliNuevo) { await setDoc(v2doc('clients', cliNuevo.id), conMod(cliNuevo)); window._tcCliCreado = cliNuevo; }
     window._tcPendingCliNuevo = null; // ya quedo guardado: un reintento no lo vuelve a crear
-    await setDoc(v2doc('invoices', inv.id), conMod(inv));
+    let hecho = false;
+    // 4.22.61: con productos de stock visible, se guarda y se descuenta junto (si no alcanza, no se guarda)
+    if(!_bizUid && cantStock && Object.keys(cantStock).length) {
+      try { await window._fbTiendaPedidoStock(inv, cantStock); hecho = true; }
+      catch(e) { if(e && e.code === 'SIN_STOCK') throw e; console.warn('Control de stock no disponible: el pedido se guarda igual', e); }
+    }
+    if(!hecho) {
+      try { await setDoc(v2doc('invoices', inv.id), conMod(inv)); }
+      catch(e) {
+        // reintento de un pedido que ya habia quedado guardado: no es un error
+        let ya = false; try { const sx = await getDoc(v2doc('invoices', inv.id)); ya = sx.exists(); } catch(e2) {}
+        if(!ya) throw e;
+      }
+    }
     // Avisar al celular del dueno (marca de ultimo cambio). Si no se puede, no pasa nada:
     // el control por cantidad de la app lo detecta igual.
     try { await _latidoWrite(); } catch(e) {}
@@ -3613,7 +3704,11 @@ function _armarCatalogo() {
     if(p.priceHistory && p.priceHistory.length) o.priceHistory = [p.priceHistory[p.priceHistory.length - 1]];
     o.visible = true;
     // 4.16.0: stock visible en la tienda solo en los productos que se eligieron (sin variantes)
-    if(_tnMuestraStock(p)) o.stockVis = Math.max(0, Math.floor(Number(p.stock) || 0));
+    if(_tnMuestraStock(p)) {
+      o.stockVis = Math.max(0, Math.floor(Number(p.stock) || 0));
+      // 4.22.61: con el stock visible, sin stock = "No disponible" solo (no toca el estado del producto)
+      if(!((Number(p.stock) || 0) >= stepDe(p))) { o.sinStockManual = true; o.agotado = true; }
+    }
     return o;
   });
   let cig = [];
@@ -3676,6 +3771,7 @@ async function _catalogoPublicar() {
     try { await _migrarFotosViejas(); } catch(e) {}
     const cat = _armarCatalogo();
     if(!cat.prods.length) return;
+    try { await _stkSincronizar(cat); } catch(e) { console.warn('Stock de la tienda no publicado:', e); }
     const h = _hashTexto(JSON.stringify(cat));
     let previo = null; try { previo = localStorage.getItem('rev_cat_firma_' + SK); } catch(e) {}
     if(h === _catUltimo || h === previo) return;
@@ -3685,6 +3781,23 @@ async function _catalogoPublicar() {
     if(!cat.tel6) setTimeout(_catalogoProgramar, 40000);
   } catch(e) { console.warn('Catalogo de la tienda no publicado:', e); }
   finally { _catPublicando = false; }
+}
+// ===== 4.22.61: stock de la tienda en la nube (solo productos con stock visible, sin variantes) =====
+let _stkFirma = null;
+async function _stkSincronizar(cat) {
+  if(typeof window._fbStockSync !== 'function' || window._bizUid || !window._datosFirebaseOk) return;
+  const obj = {};
+  (cat.prods || []).forEach(function(o){
+    if(typeof o.stockVis !== 'number' || (o.variantes && o.variantes.length)) return;
+    const p = S.products.find(function(x){ return x.id === o.id; });
+    obj[o.id] = Math.round((Number(p && p.stock) || 0) * 100) / 100;
+  });
+  const firma = JSON.stringify(obj) + '|' + (S.invoices || []).length;
+  if(firma === _stkFirma) return;
+  const conocidas = new Set((S.invoices || []).map(function(i){ return i.id; }));
+  const r = await window._fbStockSync(obj, conocidas);
+  _stkFirma = firma;
+  if(r && (r.esc || r.bor)) console.log('Stock de la tienda publicado:', r);
 }
 // ===================== 4.22.28: OFERTA RELAMPAGO (app del negocio) =====================
 // S.config.relampago = { id, estado: 'borrador'|'activa'|'terminada', items: [{prodId, precio}], dur (min, 0 = sin limite),
@@ -4514,6 +4627,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.61', f:'13/12/2026', t:[
+    'Tienda: en los productos con el stock visible, el cliente ya no puede pedir más de lo que queda. Cuando se acaba, el producto pasa solo a "No disponible" en la tienda (sin cambiar su estado en la app).',
+    'El stock se descuenta en la nube en el momento del pedido, aunque tu app esté cerrada: el siguiente cliente ve lo que queda de verdad. Si dos piden lo último a la vez, el segundo recibe un aviso y ajusta su carrito.',
+    'Hace falta pegar las reglas nuevas de Firestore (te las pasó Claude). Sin ellas la tienda funciona como antes.'
+  ]},
   {v:'4.22.60', f:'12/12/2026', t:[
     'Tienda → Mi perfil: los pedidos anteriores ahora son tarjetas separadas, con título en color ("Pedido del sáb 12/12"), cantidad de productos, total y estado, y una flecha para ver el detalle. Antes eran filas con la misma letra y parecían un texto corrido.'
   ]},
@@ -18192,6 +18310,7 @@ function tiendaAddBulto(id) {
   if(p.variantes && p.variantes.length) { tiendaSelecVariante(id); return; }
   // Un bulto = bq unidades. El carrito, el stock y el precio mayorista
   // siguen trabajando en unidades: no existe "bulto" como entidad aparte.
+  { const _mx = _stkMax(p); if(_mx !== null && (TC[id]||0) + bq > _mx) { toast(_mx > (TC[id]||0) ? 'Quedan solo ' + _qtyTxt(_mx) + ': no alcanza para un bulto' : 'No queda más stock de este producto'); return; } }   // 4.22.61
   TC[id] = (TC[id]||0) + bq;
   const hint = document.getElementById('tienda-hint');
   if(hint) hint.style.display = 'none';
@@ -18240,7 +18359,21 @@ function tiendaActBadge() {
 // 4.22.37: oferta relampago con minimo: el primer toque ya pone el minimo
 function _relMinAplicar(p, q) { return (p && p.relMin > 1 && q > 0 && q < p.relMin) ? p.relMin : q; }
 // 4.22.44: oferta relampago con cupo: no dejar pedir mas de lo que queda
+// 4.22.61: con el stock visible no se puede pedir mas de lo que queda
+function _stkMax(p) {
+  if(!p || (p.variantes && p.variantes.length)) return null;
+  if(typeof p.stkQ === 'number') return p.stkQ;
+  if(typeof p.stockVis === 'number') return p.stockVis;
+  return null;
+}
+function _stkCapAplicar(p, antes, q) {
+  const mx = _stkMax(p);
+  if(mx === null || q <= mx) return q;
+  try { toast(mx > 0 ? 'Quedan solo ' + _qtyTxt(mx) + ' de este producto' : 'No queda stock de este producto'); } catch(e) {}
+  return antes <= mx ? antes : mx;
+}
 function _relCapAplicar(p, antes, q) {
+  q = _stkCapAplicar(p, antes, q);
   const rest = p && p.relRest > 0 ? p.relRest : 0;
   if(!rest || q <= rest) return q;
   try { toast('Quedan solo ' + rest + ' unidades de este producto'); } catch(e) {}
@@ -18563,6 +18696,18 @@ async function tiendaConfirmar() {
     return;
   }
 
+  // 4.22.61: no pedir mas de lo que queda (stock visible, leido recien)
+  for(const [id, qty] of items) {
+    const p = S.products.find(x=>x.id===tcProdId(id));
+    const mx = _stkMax(p);
+    if(mx !== null && !tcVariante(id) && qty > mx) {
+      TC[id] = mx; if(!(TC[id] > 0)) delete TC[id];
+      tiendaActBadge(); tiendaActTotal();
+      if(typeof tiendaRenderCarrito === 'function') tiendaRenderCarrito();
+      alert('De "'+p.name+'" quedan solo '+_qtyTxt(mx)+'. Ajustamos la cantidad en tu carrito: revisalo y volvé a confirmar.');
+      return;
+    }
+  }
   // 4.22.37: oferta relampago: respetar el minimo y el "de a" de cada producto
   if(_REL_ID) {
     for(const [id, qty] of items) {
@@ -18681,6 +18826,25 @@ async function tiendaConfirmar() {
   }
 }
 
+// 4.22.61: mientras el cliente armaba el pedido, otro se llevo lo que quedaba: no se guardo nada
+function _tiendaSinStockAlGuardar(faltan, invId) {
+  S.invoices = (S.invoices || []).filter(function(i){ return i.id !== invId; });
+  window._tcPendingInv = null; window._tcPendingUrl = null; window._tcPendingInvId = null;
+  if(!TC_CLI && window._tcCliCreado) { TC_CLI = window._tcCliCreado; }
+  const nombres = [];
+  faltan.forEach(function(f){
+    const p = S.products.find(function(x){ return x.id === f.pid; }); if(!p) return;
+    p.stkQ = f.q; p.stockVis = Math.max(0, Math.floor(f.q));
+    let paso = 1; try { paso = stepDe(p); } catch(e) {}
+    if(f.q < paso) { p.sinStockManual = true; p.agotado = true; delete TC[f.pid]; nombres.push('"' + p.name + '": no queda más'); }
+    else { TC[f.pid] = f.q; nombres.push('"' + p.name + '": quedan ' + _qtyTxt(f.q)); }
+  });
+  const ov = document.getElementById('tienda-confirm-overlay'); if(ov) ov.style.display = 'none';
+  try { tiendaActBadge(); tiendaActTotal(); } catch(e) {}
+  try { tiendaRender(); } catch(e) {}
+  try { tiendaVerCarrito(); } catch(e) { try { tiendaRenderCarrito(); } catch(e2) {} }
+  alert('Recién se vendieron unidades de algunos productos y tu pedido todavía no se guardó.\n\n' + nombres.join('\n') + '\n\nAjustamos tu carrito: revisalo y volvé a confirmar.');
+}
 // Sube el pedido a Firebase mostrando un cartel de espera y abre WhatsApp
 // SOLO cuando el servidor confirmó. Si la conexión falla, ofrece reintentar
 // (nunca abre WhatsApp con un pedido sin guardar). No recrea la factura: el
@@ -18703,14 +18867,24 @@ async function _tiendaGuardarYAbrir() {
     if(invId && !window._tcPendingInv) {
       try{ _markDirty('invoices', invId); }catch(e){}
     }
+    // 4.22.61: cantidades de productos con stock visible (se descuentan en el momento)
+    const _cantStk = {};
+    if(window._tcPendingInv) (window._tcPendingInv.items || []).forEach(function(it){
+      if(it.variante) return;
+      const p = S.products.find(function(x){ return x.id === it.prodId; });
+      if(p && _stkMax(p) !== null) _cantStk[it.prodId] = (_cantStk[it.prodId] || 0) + (Number(it.qty) || 0);
+    });
     await Promise.race([
       window._tcPendingInv
-        ? window._fbTiendaGuardarPedido(window._tcPendingInv, window._tcPendingCliNuevo)
+        ? window._fbTiendaGuardarPedido(window._tcPendingInv, window._tcPendingCliNuevo, _cantStk)
         : window._fbSaveDirty(S),
       new Promise(function(_, rej){ setTimeout(function(){ rej(new Error('timeout')); }, 8000); })
     ]);
     ok = true;
-  } catch(e) { ok = false; }
+  } catch(e) {
+    ok = false;
+    if(e && e.code === 'SIN_STOCK') { _tiendaSinStockAlGuardar(e.faltan || [], invId); return; }
+  }
 
   if(ok) {
     // Confirmado por Firebase → recién ahora vaciar carrito y abrir WhatsApp
