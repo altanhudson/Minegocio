@@ -4663,6 +4663,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.66', f:'14/12/2026', t:[
+    'Ventas: la pestaña Reparto se reemplazó por Cobrar (registrar el pago de un cliente). Reparto queda en Inicio, en "Gestionar entregas del día".',
+  ]},
   {v:'4.22.65', f:'13/12/2026', t:[
     'Catálogo: se sacó el botón "Ocultar todos / Mostrar todos" de cada categoría. Ahora se usa el interruptor "En la tienda" en Productos → Opciones de categorías.',
     'El Flyer rápido tiene un icono nuevo (antes era una tijera) y la pestaña Categorías de Productos pasó a llamarse "Opciones de categorías".',
@@ -5150,7 +5153,7 @@ function avisoNuevaVersion() {
 const _SECTOR_DE = {categorias:'productos', dashboard:'dashboard', estadisticas:'dashboard', facturas:'ventas', clientes:'ventas', 'cli-detalle':'ventas', productos:'productos', stock:'productos', 'prod-historial':'productos', grupos:'productos', compras:'compras', proveedores:'compras', 'prov-detalle':'compras', tienda:'tienda'};
 // Pestañas de cada sector: [destino, icono, nombre]
 const _SEC_TABS = {
-  ventas: [['facturas','🧾','Facturas'], ['clientes','🤝','Clientes'], ['reparto','🚚','Reparto']],
+  ventas: [['facturas','🧾','Facturas'], ['clientes','🤝','Clientes'], ['cobrar','💵','Cobrar']],
   productos: [['productos','📦','Catálogo'], ['stock','📊','Stock'], ['categorias','🗂️','Opciones de categorías']],
   compras: [['lista','📝','Lista'], ['historial','🛍️','Compras'], ['proveedores','🏭','Proveedores'], ['comparador','⚖️','Comparador']]
 };
@@ -5172,6 +5175,7 @@ function _secTabsRender() {
   });
 }
 function secIr(d) {
+  if(d === 'cobrar') { openPagoCliente(); return; }
   if(d === 'reparto') { abrirReparto(); return; }
   if(d === 'lista' || d === 'historial' || d === 'comparador') {
     if(S.page !== 'compras') showPage('compras');
