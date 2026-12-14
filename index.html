@@ -1775,7 +1775,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     </div>
     <!-- Tab Seleccionar facturas -->
     <div style="flex:1;overflow-y:auto" id="reparto-sel-content">
-      <div style="padding:10px 16px;font-size:14px;color:var(--text3)">Seleccioná las facturas pendientes de hoy</div>
+      <div style="padding:10px 16px;font-size:14px;color:var(--text3)">Seleccioná las facturas que vas a entregar</div>
       <div id="reparto-facturas-list"></div>
     </div>
     <!-- Tab Ruta (drag to reorder) -->
@@ -4663,6 +4663,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.67', f:'14/12/2026', t:[
+    'Reparto: las facturas de hoy aparecen arriba. Las de días anteriores sin cobrar quedan abajo, separadas por fecha (tocás la fecha y se abren). Las facturas de mañana en adelante ya no aparecen.',
+  ]},
   {v:'4.22.66', f:'14/12/2026', t:[
     'Ventas: la pestaña Reparto se reemplazó por Cobrar (registrar el pago de un cliente). Reparto queda en Inicio, en "Gestionar entregas del día".',
   ]},
@@ -12871,14 +12874,17 @@ function swRepartoTab(tab, el) {
   if(tab==='ruta') renderRepartoRuta();
 }
 
+var repartoDiasAbiertos = {}; // 4.22.67: fechas anteriores desplegadas
+function repartoToggleDia(d) { repartoDiasAbiertos[d] = !repartoDiasAbiertos[d]; renderRepartoFacturas(); }
 function renderRepartoFacturas() {
   const el = document.getElementById('reparto-facturas-list');
-  const pendientes = S.invoices.filter(i=>i.status==='pendiente' && i.type!=='presupuesto');
-  if(!pendientes.length) {
-    el.innerHTML='<div class="empty"><div class="ei">✅</div><h3>Sin facturas pendientes</h3><p>No hay facturas pendientes de entrega</p></div>';
-    return;
-  }
-  el.innerHTML = pendientes.map(inv => {
+  const hoy = localDateStr();
+  // 4.22.67: hoy arriba; dias anteriores sin cobrar abajo, plegados por fecha; las de dias futuros no se muestran
+  const pendientes = S.invoices.filter(i=>i.status==='pendiente' && i.type!=='presupuesto' && (i.date||'') <= hoy);
+  const DIAS = ['dom','lun','mar','mié','jue','vie','sáb'];
+  const fechaTxt = d => { if(!d) return 'Sin fecha'; const x = new Date(d+'T12:00:00'); return DIAS[x.getDay()]+' '+d.slice(8,10)+'/'+d.slice(5,7); };
+  const dineroSaldo = l => l.reduce((a,i)=>a+(i.saldo||i.total||0),0);
+  const fila = inv => {
     const cli = S.clients.find(c=>c.id===inv.clientId);
     const sel = repartoSeleccionados.includes(inv.id);
     return '<div data-invid="'+inv.id+'" style="display:flex;align-items:center;gap:12px;padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);cursor:pointer" onclick="toggleRepartoFacById(this.dataset.invid)">'
@@ -12886,12 +12892,33 @@ function renderRepartoFacturas() {
       +(sel?'<span style="color:#fff;font-size:14px">✓</span>':'')
       +'</div>'
       +'<div style="flex:1;min-width:0">'
-      +'<div style="font-weight:600;font-size:14px">'+(cli?cli.name:inv.clientId)+'</div>'
+      +'<div style="font-weight:600;font-size:14px">'+(cli?cli.name:inv.clientName||inv.clientId)+'</div>'
       +'<div style="font-size:14px;color:var(--text3)">'+inv.id+' · $'+inv.total.toFixed(0)+'</div>'
       +'</div>'
       +'<div style="font-size:14px;color:var(--accent3);font-weight:600">$'+(inv.saldo||inv.total).toFixed(0)+' pendiente</div>'
       +'</div>';
-  }).join('');
+  };
+  const deHoy = pendientes.filter(i=>i.date===hoy);
+  const previas = pendientes.filter(i=>i.date!==hoy);
+  let h = '<div style="padding:10px 16px;background:var(--surface2);font-size:13px;font-weight:800;color:var(--text);display:flex;justify-content:space-between;gap:8px"><span>📅 Hoy · '+fechaTxt(hoy)+'</span><span style="color:var(--text3);font-weight:700">'+deHoy.length+(deHoy.length===1?' factura':' facturas')+(deHoy.length?' · $'+dineroSaldo(deHoy).toFixed(0):'')+'</span></div>';
+  h += deHoy.length ? deHoy.map(fila).join('') : '<div style="padding:16px;font-size:14px;color:var(--text3);background:var(--surface);border-bottom:1px solid var(--border)">Hoy no hay facturas para entregar</div>';
+  if(previas.length) {
+    const grupos = {};
+    previas.forEach(i=>{ const k = i.date||''; (grupos[k] = grupos[k]||[]).push(i); });
+    h += '<div style="padding:14px 16px 6px;font-size:12px;font-weight:800;color:var(--text3);text-transform:uppercase;letter-spacing:.5px">Días anteriores sin cobrar</div>';
+    h += Object.keys(grupos).sort((x,y)=>y.localeCompare(x)).map(d=>{
+      const l = grupos[d], ab = !!repartoDiasAbiertos[d], nSel = l.filter(i=>repartoSeleccionados.includes(i.id)).length;
+      return '<div data-dia="'+d+'" onclick="repartoToggleDia(this.dataset.dia)" style="display:flex;align-items:center;gap:10px;padding:12px 16px;background:var(--surface2);border-top:1px solid var(--border);border-bottom:1px solid var(--border);cursor:pointer">'
+        +'<span style="font-size:16px;color:var(--text3);display:inline-block;transition:transform .15s;'+(ab?'transform:rotate(180deg)':'')+'">▾</span>'
+        +'<div style="flex:1;min-width:0"><div style="font-size:14px;font-weight:800">'+fechaTxt(d)+'</div>'
+        +'<div style="font-size:12px;color:var(--text3)">'+l.length+(l.length===1?' factura':' facturas')+' · $'+dineroSaldo(l).toFixed(0)+'</div></div>'
+        +(nSel?'<span style="background:var(--accent);color:#fff;font-size:12px;font-weight:800;border-radius:10px;padding:2px 9px">'+nSel+(nSel===1?' elegida':' elegidas')+'</span>':'')
+        +'</div>'
+        +(ab ? l.map(fila).join('') : '');
+    }).join('');
+  }
+  if(!pendientes.length) h = '<div class="empty"><div class="ei">✅</div><h3>Sin facturas pendientes</h3><p>Hoy no hay facturas para entregar ni días anteriores sin cobrar</p></div>';
+  el.innerHTML = h;
   actualizarFooterReparto();
 }
 
