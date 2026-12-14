@@ -4663,6 +4663,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.68', f:'14/12/2026', t:[
+    'Reparto: al cobrar en la ruta, la parada queda "✓ Cobrada" en su lugar (antes volvía a aparecer para cobrar con el total). Si el pago es parcial queda "✓ Entregada" con lo que falta.',
+    'Si ponés un monto mayor a lo que debe, o la factura ya está pagada, te pregunta antes de guardar.',
+    'La ruta recuerda el orden de los clientes: lo que acomodás se guarda solo y la próxima vez los clientes que se repiten salen en ese orden. Los nuevos quedan al final para que los ubiques.',
+  ]},
   {v:'4.22.67', f:'14/12/2026', t:[
     'Reparto: las facturas de hoy aparecen arriba. Las de días anteriores sin cobrar quedan abajo, separadas por fecha (tocás la fecha y se abren). Las facturas de mañana en adelante ya no aparecen.',
   ]},
@@ -12935,23 +12940,58 @@ function actualizarFooterReparto() {
   if(el) el.textContent = repartoSeleccionados.length + ' facturas seleccionadas';
 }
 
+// 4.22.68: el orden de la ruta se recuerda por cliente (por celular) y se va ajustando con cada reparto.
+function _repOrdenLeer() { try { return JSON.parse(localStorage.getItem('reparto_order')||'{}') || {}; } catch(e) { return {}; } }
+function _repOrdenGuardar() {
+  // Los clientes de la ruta de hoy reciben, en el orden de hoy, los lugares que ya tenian;
+  // los nuevos quedan entre sus vecinos de hoy. Los que no estan hoy no se mueven.
+  try {
+    const m = _repOrdenLeer();
+    const ids = []; repartoRuta.forEach(it => { if(it.clientId && ids.indexOf(it.clientId) < 0) ids.push(it.clientId); });
+    if(!ids.length) return;
+    const lugares = ids.filter(id => typeof m[id] === 'number').map(id => m[id]).sort((x,y)=>x-y);
+    const val = {}; let k = 0;
+    ids.forEach(id => { if(typeof m[id] === 'number') val[id] = lugares[k++]; });
+    const todos = Object.keys(m).map(id => m[id]).filter(v => typeof v === 'number');
+    let fin = todos.length ? Math.max.apply(null, todos) : -1;
+    ids.forEach((id, i) => {
+      if(val[id] !== undefined) return;
+      let ant = null, sig = null;
+      for(let j = i-1; j >= 0; j--) if(val[ids[j]] !== undefined) { ant = val[ids[j]]; break; }
+      for(let j = i+1; j < ids.length; j++) if(val[ids[j]] !== undefined) { sig = val[ids[j]]; break; }
+      if(ant === null && sig === null) val[id] = ++fin;
+      else if(ant === null) val[id] = sig - 0.5;
+      else if(sig === null) val[id] = ant + 0.5;
+      else val[id] = (ant + sig) / 2;
+    });
+    ids.forEach(id => { m[id] = val[id]; });
+    // renumerar 0..N-1 para que no se acumulen decimales
+    const orden = Object.keys(m).filter(id => typeof m[id] === 'number').sort((x,y) => m[x]-m[y]);
+    const out = {}; orden.forEach((id, i) => { out[id] = i; });
+    localStorage.setItem('reparto_order', JSON.stringify(out));
+  } catch(e) {}
+}
 function renderRepartoRuta() {
-  // Build ruta from seleccionados, sorted by last known order
-  const lastOrder = JSON.parse(localStorage.getItem('reparto_order')||'{}');
+  const lastOrder = _repOrdenLeer();
+  const prev = {}; (repartoRuta||[]).forEach((it, i) => { prev[it.invId] = {status: it.status, i: i}; });
   repartoRuta = repartoSeleccionados.map(invId => {
     const inv = S.invoices.find(i=>i.id===invId);
     const cli = inv ? S.clients.find(c=>c.id===inv.clientId) : null;
+    const saldo = !inv ? 0 : (inv.status === 'pagada' ? 0 : (typeof inv.saldo === 'number' ? inv.saldo : inv.total));
+    let status = 'pendiente';
+    if(inv && (inv.status === 'pagada' || saldo <= 0.5)) status = 'cobrado';
+    else if(prev[invId] && prev[invId].status === 'entregado') status = 'entregado';
+    const ck = inv ? inv.clientId : '';
     return {
       invId,
-      clientId: inv ? inv.clientId : '',
-      clientName: cli ? cli.name : (inv ? inv.clientId : invId),
+      clientId: ck,
+      clientName: cli ? cli.name : (inv ? (inv.clientName || inv.clientId) : invId),
       total: inv ? inv.total : 0,
-      saldo: inv ? (inv.saldo||inv.total) : 0,
-      status: 'pendiente',
-      sortKey: lastOrder[inv ? inv.clientId : ''] !== undefined ? lastOrder[inv ? inv.clientId : ''] : 999
+      saldo: saldo,
+      status: status,
+      sortKey: typeof lastOrder[ck] === 'number' ? lastOrder[ck] : 1e6 + (prev[invId] ? prev[invId].i : 0)
     };
-  }).sort((a,b)=>a.sortKey-b.sortKey);
-
+  }).sort((a,b)=>a.sortKey-b.sortKey || a.invId.localeCompare(b.invId));
   renderRutaList();
 }
 
@@ -12962,16 +13002,20 @@ function renderRutaList() {
     return;
   }
   el.innerHTML = repartoRuta.map((item, i) => {
-    const entregado = item.status === 'entregado';
+    const entregado = item.status === 'entregado' || item.status === 'cobrado';
     return '<div data-ridx="'+i+'" draggable="true" ondragstart="rDragStart(event,parseInt(this.dataset.ridx))" ondragover="rDragOver(event,parseInt(this.dataset.ridx))" ondrop="rDrop(event,parseInt(this.dataset.ridx))" style="display:flex;align-items:center;gap:12px;padding:13px 16px;background:'+(entregado?'#f0faf9':'var(--surface)')+';border-bottom:1px solid var(--border);cursor:grab;'+(entregado?'opacity:.7':'')+'">'
       +'<div style="font-size:20px;color:var(--text3);cursor:grab">⠿</div>'
       +'<div style="width:28px;height:28px;border-radius:50%;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-family:Inter,sans-serif;font-weight:800;font-size:15px;flex-shrink:0">'+(i+1)+'</div>'
       +'<div style="flex:1;min-width:0">'
       +'<div style="font-weight:600;font-size:15px'+(entregado?';text-decoration:line-through':'')+'">'+item.clientName+'</div>'
-      +'<div style="font-size:16px;font-weight:700;color:var(--accent3)">$'+item.saldo.toFixed(0)+' a cobrar</div>'
+      +(item.status === 'cobrado'
+        ? '<div style="font-size:14px;font-weight:700;color:var(--accent)">Pagada</div>'
+        : '<div style="font-size:16px;font-weight:700;color:var(--accent3)">$'+item.saldo.toFixed(0)+(item.status === 'entregado' ? ' falta cobrar' : ' a cobrar')+'</div>')
       +'</div>'
       +(entregado
-        ? '<span style="font-size:14px;color:var(--accent);font-weight:700">✓ Entregado</span>'
+        ? (item.status === 'cobrado'
+            ? '<span style="font-size:14px;color:var(--accent);font-weight:700">✓ Cobrada</span>'
+            : '<div style="display:flex;flex-direction:column;align-items:flex-end;gap:4px"><span style="font-size:13px;color:var(--accent);font-weight:700">✓ Entregada</span><button onclick="abrirCobrarReparto('+i+')" style="background:var(--surface);color:var(--accent);border:1.5px solid var(--accent);border-radius:10px;padding:5px 10px;font-size:13px;font-weight:700;cursor:pointer">Cobrar resto</button></div>')
         : '<button onclick="abrirCobrarReparto('+i+')" style="background:var(--accent);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-size:15px;font-weight:700;cursor:pointer">Cobrar</button>'
       )
       +'</div>';
@@ -12988,6 +13032,7 @@ function rDrop(e, i) {
   const moved = repartoRuta.splice(rDragIdx, 1)[0];
   repartoRuta.splice(i, 0, moved);
   rDragIdx = null;
+  _repOrdenGuardar();
   renderRutaList();
 }
 
@@ -12996,6 +13041,7 @@ function toggleRepartoModo() {
   repartoModoActivo = !repartoModoActivo;
   const btn = document.getElementById('reparto-modo-btn');
   if(repartoModoActivo) {
+    _repOrdenGuardar();
     btn.textContent = '← Volver';
     btn.style.background = 'var(--surface2)';
     btn.style.color = 'var(--text)';
@@ -13010,9 +13056,7 @@ function toggleRepartoModo() {
 
 function guardarOrdenReparto() {
   // Save order by clientId
-  const order = {};
-  repartoRuta.forEach((item, i) => { order[item.clientId] = i; });
-  localStorage.setItem('reparto_order', JSON.stringify(order));
+  _repOrdenGuardar();
   toast('Orden guardado');
   showPage('dashboard');
 }
@@ -13042,6 +13086,11 @@ function confirmarCobroReparto(rutaIdx) {
   if(!inv) return;
   const monto = parseFloat(document.getElementById('cobrar-rep-monto').value)||0;
   const method = document.getElementById('cobrar-rep-method').value;
+  // 4.22.68: controles antes de guardar
+  if(monto <= 0) { toast('Poné el monto cobrado'); return; }
+  const _debe = inv.status === 'pagada' ? 0 : (typeof inv.saldo === 'number' ? inv.saldo : inv.total);
+  if(monto > _debe + 0.5 && !confirm(_debe <= 0.5 ? 'Esta factura ya está pagada. ¿Registrar igual un pago de $'+monto.toFixed(0)+'?' : 'El monto ($'+monto.toFixed(0)+') es mayor a lo que debe ($'+_debe.toFixed(0)+'). ¿Guardarlo igual?')) return;
+  if(window._cobRepEnCurso) return; window._cobRepEnCurso = true; setTimeout(function(){ window._cobRepEnCurso = false; }, 1500);
   // Register payment
   if(!inv.pagos) inv.pagos = [];
   const _cobIdR = 'COB-'+Date.now();
@@ -13054,7 +13103,7 @@ function confirmarCobroReparto(rutaIdx) {
   inv.saldo = Math.max(0, inv.total - totalPagado);
   if(inv.saldo <= 0) inv.status = 'pagada';
   // Mark as delivered
-  repartoRuta[rutaIdx].status = 'entregado';
+  repartoRuta[rutaIdx].status = inv.saldo <= 0.5 ? 'cobrado' : 'entregado';
   repartoRuta[rutaIdx].saldo = inv.saldo;
   save(['invoices','clients','cobranzas']);
   toast('Cobro registrado ✓');
