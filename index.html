@@ -4663,6 +4663,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.69', f:'15/12/2026', t:[
+    'Tienda: el botón atrás del celular cierra la ventana de variantes (y también la de descripción del producto y el aviso de nivel), en lugar de ir hacia atrás en la tienda.',
+    'Tienda: en la ventana de variantes, el botón "Cancelar" ahora dice "← Volver" y está en azul.',
+  ]},
   {v:'4.22.68', f:'14/12/2026', t:[
     'Reparto: al cobrar en la ruta, la parada queda "✓ Cobrada" en su lugar (antes volvía a aparecer para cobrar con el total). Si el pago es parcial queda "✓ Entregada" con lo que falta.',
     'Si ponés un monto mayor a lo que debe, o la factura ya está pagada, te pregunta antes de guardar.',
@@ -17170,9 +17174,10 @@ function tiendaAbrirDetalle(pid) {
     ov = document.createElement('div');
     ov.id = 'tienda-detalle-overlay';
     ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;padding:0';
-    ov.onclick = function(e){ if(e.target===ov) ov.style.display='none'; };
+    ov.onclick = function(e){ if(e.target===ov) tiendaCerrarDetalle(); };
     document.body.appendChild(ov);
   }
+  if(ov.style.display === 'none' || !ov.innerHTML) _tnOvPush();
   const hasVar = p.variantes && p.variantes.length;
   const qty = hasVar
     ? Object.entries(TC).filter(function(e){ return tcProdId(e[0])===p.id; }).reduce(function(s,e){ return s+e[1]; },0)
@@ -17188,7 +17193,7 @@ function tiendaAbrirDetalle(pid) {
     +(p.wholesalePrice&&p.wholesaleQty?'<div style="font-size:13px;color:#2e7d32;font-weight:700;margin-bottom:12px">$'+(+p.wholesalePrice).toFixed(0)+' a partir de '+p.wholesaleQty+' uds</div>':'')
     +'<div style="font-size:14px;color:#444;line-height:1.6;margin-bottom:20px">'+p.desc+'</div>'
     // Botón agregar
-    +'<button onclick="tiendaAdd(\''+p.id+'\');document.getElementById(\'tienda-detalle-overlay\').style.display=\'none\'" style="width:100%;background:#3483fa;color:#fff;border:none;border-radius:12px;padding:14px;font-weight:800;font-size:16px;cursor:pointer">'
+    +'<button onclick="_tnDetalleAgregar(\''+p.id+'\')" style="width:100%;background:#3483fa;color:#fff;border:none;border-radius:12px;padding:14px;font-weight:800;font-size:16px;cursor:pointer">'
     +(qty>0?'✓ Agregar más ('+qty+' en carrito)':'+ Agregar al carrito')
     +'</button>'
     +'</div>'
@@ -17802,8 +17807,9 @@ function _fideAvisoMesAnterior(hoy) {
     + '<button type="button" onclick="_fideAvisoCerrar()" style="display:block;width:100%;margin-top:16px;background:#3483fa;color:#fff;border:0;border-radius:12px;padding:13px;font-size:16px;font-weight:800;cursor:pointer;font-family:inherit">' + boton + '</button></div></div>';
   ov.addEventListener('click', function(ev){ if(ev.target === ov) _fideAvisoCerrar(); });
   document.body.appendChild(ov);
+  try { _tnOvPush(); } catch(e) {}
 }
-function _fideAvisoCerrar() { const ov = document.getElementById('fide-aviso-ov'); if(ov) ov.remove(); }
+function _fideAvisoCerrar() { const ov = document.getElementById('fide-aviso-ov'); if(ov) { ov.remove(); try { _tnOvPop(); } catch(e) {} } }
 function tiendaAbrirNivelViejo() {
   if(!fideActiva()) return;
   if(!TC_CLI || !TC_CLI.id) return;
@@ -18483,9 +18489,35 @@ function tcProdId(key){ return key.split('|')[0]; }
 function tcVariante(key){ return key.includes('|') ? key.split('|').slice(1).join('|') : ''; }
 
 // Popup para elegir variante al agregar
+// 4.22.69: las ventanas de la tienda se cierran con el boton atras del celular.
+// Al abrir una se agrega un paso al historial; al cerrarla con un boton se saca ese paso.
+var _tnOvN = 0;
+function _tnOvPush() { try { history.pushState({ tienda: 'ov' }, '', ''); _tnOvN++; } catch(e) {} }
+function _tnOvPop() {
+  if(window._tnOvDesdePop || _tnOvN <= 0) return;
+  _tnOvN--; window._tnIgnorarPop = true;
+  try { history.back(); } catch(e) { window._tnIgnorarPop = false; }
+}
+function _tnOvVisible(id) { const o = document.getElementById(id); return !!(o && o.style.display !== 'none' && o.innerHTML); }
+function tiendaCerrarDetalle() {
+  const ov = document.getElementById('tienda-detalle-overlay');
+  if(ov && ov.style.display !== 'none') { ov.style.display = 'none'; _tnOvPop(); }
+}
+// Agregar desde la descripcion: si se abre la ventana de variantes, usa el mismo paso del historial
+function _tnDetalleAgregar(id) {
+  const ov = document.getElementById('tienda-detalle-overlay');
+  const abierta = !!(ov && ov.style.display !== 'none');
+  if(ov) ov.style.display = 'none';
+  if(abierta) window._tnOvReusar = true;
+  try { tiendaAdd(id); } finally {
+    const reuso = window._tnOvReusar; window._tnOvReusar = false;
+    if(reuso && !_tnOvVisible('tienda-variante-overlay')) _tnOvPop();
+  }
+}
 function tiendaSelecVariante(prodId) {
   const p = S.products.find(x=>x.id===prodId);
   if(!p) return;
+  if(!_tnOvVisible('tienda-variante-overlay')) { if(window._tnOvReusar) window._tnOvReusar = false; else _tnOvPush(); }
   tiendaRenderVariantePopup(prodId);
 }
 function tiendaRenderVariantePopup(prodId) {
@@ -18506,8 +18538,8 @@ function tiendaRenderVariantePopup(prodId) {
     +'<div style="overflow-y:auto;flex:1;padding-right:2px">'
     +botonesVariantes
     +'</div>'
-    +'<button data-varlisto onclick="tiendaCerrarVariante()" style="margin-top:12px;flex-shrink:0;width:100%;background:'+(totalEnCarrito>0?'#3483fa':'#f0f4ff')+';border:none;color:'+(totalEnCarrito>0?'#fff':'#999')+';border-radius:12px;padding:14px;font-size:15px;font-weight:800;cursor:pointer">'
-    +(totalEnCarrito>0?'✓ Listo ('+totalEnCarrito+' en carrito)':'Cancelar')
+    +'<button data-varlisto onclick="tiendaCerrarVariante()" style="margin-top:12px;flex-shrink:0;width:100%;background:#3483fa;border:none;color:#fff;border-radius:12px;padding:14px;font-size:15px;font-weight:800;cursor:pointer">'
+    +(totalEnCarrito>0?'✓ Listo ('+totalEnCarrito+' en carrito)':'← Volver')
     +'</button>'
     +'</div>';
 }
@@ -18590,14 +18622,14 @@ function tiendaUpdateVarianteRow(prodId, variante) {
   const totalEnCarrito = (p.variantes||[]).reduce(function(s,v){ return s+(TC[prodId+'|'+v]||0); }, 0);
   const btnListo = ov.querySelector('[data-varlisto]');
   if(btnListo) {
-    btnListo.style.background = totalEnCarrito>0 ? '#3483fa' : '#f0f4ff';
-    btnListo.style.color = totalEnCarrito>0 ? '#fff' : '#999';
-    btnListo.textContent = totalEnCarrito>0 ? '✓ Listo ('+totalEnCarrito+' en carrito)' : 'Cancelar';
+    btnListo.textContent = totalEnCarrito>0 ? '✓ Listo ('+totalEnCarrito+' en carrito)' : '← Volver';
   }
 }
 function tiendaCerrarVariante() {
   const ov = document.getElementById('tienda-variante-overlay');
+  const abierta = _tnOvVisible('tienda-variante-overlay');
   if(ov){ ov.style.display='none'; ov.innerHTML=''; }
+  if(abierta) _tnOvPop();
   // Actualizar el catálogo para reflejar las cantidades nuevas
   try{ tiendaRender(); }catch(e){}
 }
@@ -19301,6 +19333,16 @@ function tiendaCerrarConfirm() {
 // Manejar botón atrás en tienda
 window.addEventListener('popstate', function(e) {
   if(window._tnIgnorarPop) { window._tnIgnorarPop = false; return; }
+  // 4.22.69: si hay una ventana abierta, el boton atras solo la cierra
+  if(_tnOvN > 0 && document.getElementById('tienda-app').style.display !== 'none') {
+    _tnOvN--; window._tnOvDesdePop = true;
+    try {
+      if(_tnOvVisible('tienda-variante-overlay')) tiendaCerrarVariante();
+      else if(_tnOvVisible('tienda-detalle-overlay')) tiendaCerrarDetalle();
+      else if(document.getElementById('fide-aviso-ov')) _fideAvisoCerrar();
+    } finally { window._tnOvDesdePop = false; }
+    return;
+  }
   if(document.getElementById('tienda-app').style.display !== 'none') {
     const car = document.getElementById('tienda-carrito');
     const per = document.getElementById('tn-perfil');
