@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -1766,7 +1766,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     <div style="padding:10px 16px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;align-items:center;gap:10px;flex-shrink:0">
       <button onclick="showPage('dashboard')" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);border-radius:10px;padding:8px 12px;font-size:16px;cursor:pointer">←</button>
       <div style="font-family:Inter,sans-serif;font-size:17px;font-weight:800;flex:1">🚚 Reparto del día</div>
-      <button id="reparto-modo-btn" onclick="toggleRepartoModo()" style="background:var(--accent);color:#fff;border:none;border-radius:10px;padding:8px 14px;font-size:15px;font-weight:700;cursor:pointer">Salir a repartir</button>
+      <button id="reparto-modo-btn" onclick="toggleRepartoModo()" style="display:none;background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:14px;font-weight:700;cursor:pointer">✏️ Cambiar facturas</button>
     </div>
     <!-- Tabs -->
     <div class="tabs" style="flex-shrink:0" id="reparto-tabs">
@@ -1780,13 +1780,13 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
     </div>
     <!-- Tab Ruta (drag to reorder) -->
     <div style="flex:1;overflow-y:auto;display:none" id="reparto-ruta-content">
-      <div style="padding:10px 16px;font-size:14px;color:var(--text3)">Arrastrá para reordenar · Tocá para marcar entregado</div>
+      <div style="padding:10px 16px;font-size:14px;color:var(--text3)">Arrastrá para reordenar · La ruta de hoy se comparte con el otro celular al sincronizar</div>
       <div id="reparto-ruta-list"></div>
     </div>
     <!-- Footer -->
     <div style="padding:12px 16px;background:var(--surface);border-top:1px solid var(--border);flex-shrink:0" id="reparto-footer">
       <div id="reparto-footer-info" style="font-size:15px;color:var(--text3);margin-bottom:8px"></div>
-      <button onclick="guardarOrdenReparto()" style="background:var(--accent);color:#fff;border:none;border-radius:12px;padding:12px;font-size:14px;font-weight:700;cursor:pointer;width:100%">✓ Guardar orden y cerrar</button>
+      <button id="reparto-salir-btn" onclick="toggleRepartoModo()" style="background:var(--accent);color:#fff;border:none;border-radius:12px;padding:14px;font-size:16px;font-weight:800;cursor:pointer;width:100%">🚚 Salir a repartir</button>
     </div>
   </div>
 
@@ -4663,6 +4663,13 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.70', f:'18/12/2026', t:[
+    'Pagos del cliente: el saldo a favor usado se cuenta junto con los otros pagos del mismo día, así una factura que quedó saldada ya no aparece con "queda debiendo".',
+    'Pagos del cliente: lo que queda a favor dice por qué: "pagó de más" o "factura editada: bajó de total". Y si a una factura paga le agregás un producto, el cobro que la había saldado avisa "Factura editada: subió $X → queda debiendo $Y". (Se anotan las ediciones desde esta versión; las anteriores dicen "pagó de más o se editó la factura").',
+    'Reparto: abajo hay un botón grande "🚚 Salir a repartir (N facturas)" en lugar de "Guardar orden y cerrar". En la ruta, "✏️ Cambiar facturas" vuelve a la selección.',
+    'Reparto: la ruta de hoy se comparte con el otro celular. Al sincronizar y abrir Reparto, ve la misma ruta, en el mismo orden y con lo cobrado.',
+    'Tienda: si la cerrás a mano, el cartel ya no dice "Abrimos el domingo…" (solo lo dice cuando la cierra el horario automático).',
+  ]},
   {v:'4.22.69', f:'15/12/2026', t:[
     'Tienda: el botón atrás del celular cierra la ventana de variantes (y también la de descripción del producto y el aviso de nivel), en lugar de ir hacia atrás en la tienda.',
     'Tienda: en la ventana de variantes, el botón "Cancelar" ahora dice "← Volver" y está en azul.',
@@ -10018,6 +10025,14 @@ function saveInv() {
     const prevInv = S.invoices.find(x=>x.id===S.editId);
     inv.pagos = prevInv ? [...(prevInv.pagos||[])] : [];
   }
+  // 4.22.70: si la factura ya tenia pagos y cambio el total, se anota (para mostrarlo en Pagos del cliente)
+  {
+    const _prevT = (window.invEditId||S.editId) ? S.invoices.find(x=>x.id===(window.invEditId||S.editId)) : null;
+    if(_prevT) {
+      if(Array.isArray(_prevT.cambiosTotal)) inv.cambiosTotal = _prevT.cambiosTotal.slice();
+      try { _ctAnotar(inv, _prevT.total, inv.total, Date.now()); } catch(e) {}
+    }
+  }
   // Agregar nuevo pago si se ingresó uno
   if(pago>0) {
     const _cobIdF = 'COB-'+Date.now();
@@ -10391,6 +10406,7 @@ function _fMutarDeshacer(inv, fids) {
 function _fCerrarCuentas(inv, totalAntes) {
   _fTotales(inv);
   const pagado = _fPagado(inv);
+  try { _ctAnotar(inv, totalAntes, inv.total); } catch(e) {}   // 4.22.70
   const delta = Math.max(0, pagado - inv.total) - Math.max(0, pagado - totalAntes);
   inv.saldo = Math.max(0, inv.total - pagado);
   inv.aFavor = 0;
@@ -11558,8 +11574,14 @@ function showCliTab(tab) {
         if(e.cob && l.favor) return;
         const est = l.saldoDesp > 0.5 ? '<span style="color:var(--accent3)">queda debiendo '+f0(l.saldoDesp)+'</span>' : '<span style="color:var(--green)">saldó</span>';
         det += '<div onclick="verInv(\''+l.inv.id+'\')" style="display:flex;gap:6px;cursor:pointer"><span style="flex:1;min-width:0">→ '+l.inv.id+' <span style="font-size:12px">('+est+')</span></span><span style="font-weight:600">'+f0(l.monto)+'</span></div>';
+        // 4.22.70: la factura se edito despues y subio de total
+        if(l.subio > 0.5) det += '<div onclick="verInv(\''+l.inv.id+'\')" style="cursor:pointer;color:var(--accent3);font-size:13px;padding-left:14px">✏️ Factura editada: subió '+f0(l.subio)+' → queda debiendo '+f0(l.debeHoy)+'</div>';
       });
-      if(e.sobrante > 0.5) det += '<div style="display:flex;gap:6px"><span style="flex:1">→ a favor del cliente</span><span style="font-weight:600;color:var(--green)">'+f0(e.sobrante)+'</span></div>';
+      // 4.22.70: lo que quedo a favor, con el motivo
+      const _fav = function(m, txt){ return '<div style="display:flex;gap:6px"><span style="flex:1">→ a favor del cliente'+(txt?' <span style="font-size:12px;color:var(--green)">('+txt+')</span>':'')+'</span><span style="font-weight:600;color:var(--green)">'+f0(m)+'</span></div>'; };
+      if(e.sobMas > 0.5) det += _fav(e.sobMas, e.partes.length ? 'pagó de más' : '');
+      if(e.sobEd > 0.5) det += _fav(e.sobEd, '✏️ factura editada: bajó de total');
+      if(e.sobNs > 0.5) det += _fav(e.sobNs, 'pagó de más o se editó la factura');
       if(e.incompleto) det += '<div style="color:var(--text3);font-size:12.5px">Parte de este cobro no aparece en las facturas (algún pago se editó o borró después).</div>';
       if(e.huerfano) det += '<div style="color:var(--text3)">Este registro no tiene ningún pago en las facturas (la factura o el pago se borraron, o quedó repetido). No suma al total. Podés borrarlo con 🗑️.</div>';
       if(det) h += '<div style="margin-top:6px;padding:8px 10px;background:var(--surface2);border-radius:8px;font-size:14px;color:var(--text2);line-height:1.6">'+det+'</div>';
@@ -11755,6 +11777,18 @@ function ajustarSaldo(cliId) {
 }
 // 4.22.26: cobros. Cada pago cargado (cobranza) se muestra con el monto que se ingreso y como se repartio.
 // Pagos nuevos: cada parte en la factura lleva cob = id del cobro. Pagos viejos: se emparejan por factura + fecha.
+// 4.22.70: cambios de total de facturas que ya tenian pagos (inv.cambiosTotal = [{ts, de, a}])
+const _CT_DESDE = 1797649200000;   // 19/12/2026: desde aca se anotan las ediciones
+function _ctPagoTs(p) { const m = /^COB-(\d{12,})/.exec(String((p && p.cob) || '')); return m ? +m[1] : 0; }
+function _ctFechaLocal(ts) { const d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0'); }
+function _ctDespues(c, pts, fecha) { return pts ? (+c.ts||0) > pts : _ctFechaLocal(+c.ts||0) >= (fecha||''); }
+function _ctAnotar(inv, de, a, ts) {
+  if(!inv || Math.abs((+de||0) - (+a||0)) < 0.5) return;
+  if(!((inv.pagos||[]).some(function(p){ return p && (+p.monto||0) > 0; }))) return;
+  if(!Array.isArray(inv.cambiosTotal)) inv.cambiosTotal = [];
+  inv.cambiosTotal.push({ts: ts || Date.now(), de: Math.round((+de||0)*100)/100, a: Math.round((+a||0)*100)/100});
+  if(inv.cambiosTotal.length > 20) inv.cambiosTotal = inv.cambiosTotal.slice(-20);
+}
 function _cobrosCliente(cid) {
   const invs = (S.invoices||[]).filter(function(i){ return i.clientId===cid && i.type!=='presupuesto'; });
   const invById = {}; invs.forEach(function(i){ invById[i.id] = i; });
@@ -11814,21 +11848,40 @@ function _cobrosCliente(cid) {
     e.huerfano = !!(e.cob && !e.partes.length && !(e.sobrante > 0.5));
     if(e.huerfano) e.dinero = 0;
     e.incompleto = !!(e.cob && !e.huerfano && Math.abs(e.partes.reduce(function(s,x){ return s+(+x.p.monto||0); }, 0) + (+e.cob.aFavor||0) - (+e.cob.monto||0)) > 1);
+    e.sobMas = e.cob ? (+e.cob.aFavor||0) : 0; e.sobEd = 0; e.sobNs = 0;
     e.lineas = e.partes.map(function(x){
       const inv = x.inv, tot = +inv.total||0;
       const pag = (inv.pagos||[]).reduce(function(s,q){ return s+(+q.monto||0); }, 0);
       let aplic = +x.p.monto||0;
-      const over = pag - tot;
-      if(over > 0.5 && x.pi === inv.pagos.length-1) { const q = Math.min(over, aplic); aplic -= q; e.sobrante += q; }
-      // 4.22.27: como quedo la factura justo despues de este pago (total - pagos hasta esa fecha, a igual fecha por orden de carga)
+      const esFavor = x.p.method==='a favor';
+      // 4.22.70: total de la factura en el momento de este pago (descontando las ediciones posteriores)
       const fx = x.p.date||x.p.fecha||'';
+      const pts = _ctPagoTs(x.p);
+      const cambios = Array.isArray(inv.cambiosTotal) ? inv.cambiosTotal : [];
+      let dPost = 0;
+      cambios.forEach(function(c){ if(c && _ctDespues(c, pts, fx)) dPost += (+c.a||0) - (+c.de||0); });
+      const totAt = tot - dPost;
+      const seSabe = cambios.length > 0 || (+inv.ts||0) >= _CT_DESDE;
+      const ult = x.pi === inv.pagos.length-1;
+      const over = pag - tot;
+      if(over > 0.5 && ult) {
+        const q = Math.min(over, aplic); aplic -= q; e.sobrante += q;
+        if(!seSabe) e.sobNs += q;
+        else { const overAt = Math.max(0, pag - totAt); const ed = Math.min(q, Math.max(0, over - overAt)); e.sobEd += ed; e.sobMas += q - ed; }
+      }
+      // 4.22.27: como quedo la factura justo despues de este pago (total - pagos hasta esa fecha, a igual fecha por orden de carga)
+      // 4.22.70: el saldo a favor usado cuenta junto con los otros pagos del mismo dia
       let hasta = 0;
       (inv.pagos||[]).forEach(function(q,qi){
         if(!q) return;
         const fq = q.date||q.fecha||'';
-        if(fq < fx || (fq === fx && qi <= x.pi)) hasta += (+q.monto||0);
+        if(fq < fx || (fq === fx && (esFavor || qi <= x.pi))) hasta += (+q.monto||0);
       });
-      return {inv:inv, monto:aplic, favor:x.p.method==='a favor', saldoDesp:Math.max(0, tot - hasta)};
+      const saldoDesp = Math.max(0, totAt - hasta);
+      // Factura que este pago habia saldado y despues se edito y subio
+      let subio = 0, debeHoy = 0;
+      if(ult && saldoDesp <= 0.5 && dPost > 0.5) { debeHoy = Math.max(0, tot - pag); if(debeHoy > 0.5) subio = dPost; }
+      return {inv:inv, monto:aplic, favor:esFavor, saldoDesp:saldoDesp, subio:subio, debeHoy:debeHoy};
     });
   });
   out.sort(function(a,b){ return (b.date||'').localeCompare(a.date||'') || String(b.cob?b.cob.id:'').localeCompare(String(a.cob?a.cob.id:'')); });
@@ -12866,13 +12919,53 @@ var repartoSeleccionados = []; // ids de facturas seleccionadas
 var repartoRuta = []; // orden de clientes [{invId, clientId, clientName, total, status}]
 var repartoModoActivo = false;
 
+var repartoOrdenHoy = []; // 4.22.70: orden de la ruta de hoy (ids de facturas)
+var repartoEnt = {};      // 4.22.70: entregadas con pago parcial
 function abrirReparto() {
-  repartoModoActivo = false;
-  document.getElementById('reparto-modo-btn').textContent = 'Salir a repartir';
-  document.getElementById('reparto-modo-btn').style.background = 'var(--accent)';
-  swRepartoTab('sel', document.getElementById('rtab-sel'));
+  // 4.22.70: si hay una ruta de hoy (de este celular o del otro, al sincronizar), se abre en la ruta
+  if(_repHoyCargar()) repartoModoActivo = true;
+  else if(!_repHoyCfg()) repartoModoActivo = false;
+  if(!repartoSeleccionados.length) repartoModoActivo = false;
   renderRepartoFacturas();
+  swRepartoTab(repartoModoActivo ? 'ruta' : 'sel', document.getElementById(repartoModoActivo ? 'rtab-ruta' : 'rtab-sel'));
   showPage('reparto');
+}
+// ===== 4.22.70: ruta de hoy en la nube (S.config.repartoHoy = {fecha, ids, ent, ts}; gana el cambio mas nuevo) =====
+function _repHoyCfg() {
+  const r = S.config && S.config.repartoHoy;
+  return (r && r.fecha === localDateStr() && Array.isArray(r.ids) && r.ids.length) ? r : null;
+}
+function _repHoyCargar() {
+  const r = _repHoyCfg();
+  if(!r || (r.ts||0) <= (window._repHoyVisto||0)) return false;
+  window._repHoyVisto = r.ts || 0;
+  const ids = r.ids.filter(function(id){ return (S.invoices||[]).some(function(i){ return i.id === id; }); });
+  if(!ids.length) return false;
+  repartoSeleccionados = ids.slice();
+  repartoOrdenHoy = ids.slice();
+  repartoEnt = Object.assign({}, r.ent || {});
+  repartoRuta = [];
+  return true;
+}
+function _repHoyGuardar() {
+  try {
+    if(!repartoRuta.length) return;
+    const ids = repartoRuta.map(function(it){ return it.invId; });
+    const ent = {}; repartoRuta.forEach(function(it){ if(it.status === 'entregado' || repartoEnt[it.invId]) ent[it.invId] = 1; });
+    const ts = Date.now();
+    if(!S.config) S.config = {};
+    S.config.repartoHoy = { fecha: localDateStr(), ids: ids, ent: ent, ts: ts };
+    window._repHoyVisto = ts;
+    repartoOrdenHoy = ids.slice();
+    save(['config']);
+  } catch(e) {}
+}
+function _repModoUI() {
+  const btn = document.getElementById('reparto-modo-btn');
+  const enRuta = document.getElementById('reparto-ruta-content').style.display !== 'none';
+  if(btn) btn.style.display = repartoModoActivo ? '' : 'none';
+  const ft = document.getElementById('reparto-footer');
+  if(ft) ft.style.display = (repartoModoActivo || enRuta) ? 'none' : '';
 }
 
 function swRepartoTab(tab, el) {
@@ -12881,6 +12974,7 @@ function swRepartoTab(tab, el) {
   document.getElementById('reparto-sel-content').style.display = tab==='sel' ? '' : 'none';
   document.getElementById('reparto-ruta-content').style.display = tab==='ruta' ? '' : 'none';
   if(tab==='ruta') renderRepartoRuta();
+  try { _repModoUI(); } catch(e) {}
 }
 
 var repartoDiasAbiertos = {}; // 4.22.67: fechas anteriores desplegadas
@@ -12940,8 +13034,16 @@ function toggleRepartoFac(invId) {
 }
 
 function actualizarFooterReparto() {
+  const n = repartoSeleccionados.length;
   const el = document.getElementById('reparto-footer-info');
-  if(el) el.textContent = repartoSeleccionados.length + ' facturas seleccionadas';
+  if(el) el.textContent = n ? (n + (n === 1 ? ' factura seleccionada' : ' facturas seleccionadas')) : 'Tocá las facturas que vas a entregar';
+  const b = document.getElementById('reparto-salir-btn');
+  if(b) {
+    b.textContent = '🚚 Salir a repartir' + (n ? ' (' + n + (n === 1 ? ' factura)' : ' facturas)') : '');
+    b.disabled = !n;
+    b.style.opacity = n ? '1' : '.45';
+    b.style.cursor = n ? 'pointer' : 'default';
+  }
 }
 
 // 4.22.68: el orden de la ruta se recuerda por cliente (por celular) y se va ajustando con cada reparto.
@@ -12978,13 +13080,14 @@ function _repOrdenGuardar() {
 function renderRepartoRuta() {
   const lastOrder = _repOrdenLeer();
   const prev = {}; (repartoRuta||[]).forEach((it, i) => { prev[it.invId] = {status: it.status, i: i}; });
+  const ordHoy = {}; (repartoOrdenHoy||[]).forEach((id, i) => { ordHoy[id] = i; });
   repartoRuta = repartoSeleccionados.map(invId => {
     const inv = S.invoices.find(i=>i.id===invId);
     const cli = inv ? S.clients.find(c=>c.id===inv.clientId) : null;
     const saldo = !inv ? 0 : (inv.status === 'pagada' ? 0 : (typeof inv.saldo === 'number' ? inv.saldo : inv.total));
     let status = 'pendiente';
     if(inv && (inv.status === 'pagada' || saldo <= 0.5)) status = 'cobrado';
-    else if(prev[invId] && prev[invId].status === 'entregado') status = 'entregado';
+    else if((prev[invId] && prev[invId].status === 'entregado') || repartoEnt[invId]) status = 'entregado';
     const ck = inv ? inv.clientId : '';
     return {
       invId,
@@ -12993,9 +13096,11 @@ function renderRepartoRuta() {
       total: inv ? inv.total : 0,
       saldo: saldo,
       status: status,
-      sortKey: typeof lastOrder[ck] === 'number' ? lastOrder[ck] : 1e6 + (prev[invId] ? prev[invId].i : 0)
+      // 4.22.70: primero el orden de la ruta de hoy; las facturas nuevas, por el orden recordado del cliente
+      sortKey: (invId in ordHoy) ? ordHoy[invId] : 1e5 + (typeof lastOrder[ck] === 'number' ? lastOrder[ck] : 1e6 + (prev[invId] ? prev[invId].i : 0))
     };
   }).sort((a,b)=>a.sortKey-b.sortKey || a.invId.localeCompare(b.invId));
+  repartoOrdenHoy = repartoRuta.map(it => it.invId);
   renderRutaList();
 }
 
@@ -13037,23 +13142,19 @@ function rDrop(e, i) {
   repartoRuta.splice(i, 0, moved);
   rDragIdx = null;
   _repOrdenGuardar();
+  repartoOrdenHoy = repartoRuta.map(it => it.invId);
+  if(repartoModoActivo) _repHoyGuardar();
   renderRutaList();
 }
 
 function toggleRepartoModo() {
-  if(!repartoSeleccionados.length) { toast('Seleccioná facturas primero'); return; }
+  if(!repartoModoActivo && !repartoSeleccionados.length) { toast('Seleccioná facturas primero'); return; }
   repartoModoActivo = !repartoModoActivo;
-  const btn = document.getElementById('reparto-modo-btn');
   if(repartoModoActivo) {
-    _repOrdenGuardar();
-    btn.textContent = '← Volver';
-    btn.style.background = 'var(--surface2)';
-    btn.style.color = 'var(--text)';
     swRepartoTab('ruta', document.getElementById('rtab-ruta'));
+    _repOrdenGuardar();
+    _repHoyGuardar();   // 4.22.70: la ruta de hoy queda en la nube para el otro celular
   } else {
-    btn.textContent = 'Salir a repartir';
-    btn.style.background = 'var(--accent)';
-    btn.style.color = '#fff';
     swRepartoTab('sel', document.getElementById('rtab-sel'));
   }
 }
@@ -13109,6 +13210,8 @@ function confirmarCobroReparto(rutaIdx) {
   // Mark as delivered
   repartoRuta[rutaIdx].status = inv.saldo <= 0.5 ? 'cobrado' : 'entregado';
   repartoRuta[rutaIdx].saldo = inv.saldo;
+  if(inv.saldo > 0.5) repartoEnt[inv.id] = 1;
+  if(repartoModoActivo) _repHoyGuardar();   // 4.22.70 (guarda tambien la config)
   save(['invoices','clients','cobranzas']);
   toast('Cobro registrado ✓');
   showPage('reparto');
@@ -17597,6 +17700,8 @@ function _tAutoTextoApertura() {
   try {
     const a = _tAutoCfg(); if(!a) return '';
     const now = new Date();
+    // 4.22.70: si la cerraste a mano no se promete fecha (solo cuando la cierra el horario)
+    if(a.man && a.man.modo === 'cerrada' && a.man.hasta && now.getTime() < a.man.hasta) return '';
     const dt = _tAutoModo(now) === 'cerrada' ? _tAutoProxEfectivo(now) : null;
     return dt ? '<b>Abrimos ' + _tAutoCuando(dt, now) + '</b>.<br>' : '';
   } catch(e) { return ''; }
@@ -19590,7 +19695,6 @@ var VENTAJAS = [
   'Estadísticas de ventas y ranking de clientes',
   'Calculador de márgenes de ganancia',
   'Identificador de productos según su margen',
-  'Sistema de fidelización de clientes',
   'Envío gratis configurable y retiro en depósito',
   'Sincronización entre todos tus dispositivos',
   'Control de stock y seguimiento de movimientos',
@@ -20820,8 +20924,9 @@ function cfgSecAbrir(k) {
       ['Cómo se usa', [
         '<b>Seleccionar</b>: tildá las facturas pendientes que vas a repartir.',
         '<b>Ruta</b>: arrastrá para ordenarlas como las vas a recorrer.',
-        '<b>Salir a repartir</b>: pasa a la ruta en ese orden. En cada parada, <b>Cobrar</b> registra el pago.',
-        '<b>✓ Guardar orden y cerrar</b>: guarda el orden para la próxima vez.'
+        '<b>🚚 Salir a repartir</b> (abajo): pasa a la ruta. En cada parada, <b>Cobrar</b> registra el pago. Con <b>✏️ Cambiar facturas</b> volvés a elegir.',
+        'El orden se guarda solo y la próxima vez los clientes que se repiten salen en ese orden.',
+        'La ruta de hoy se comparte con el otro celular: cuando sincroniza y abre Reparto, ve la misma ruta, en el mismo orden y con lo que ya se cobró.'
       ]]
     ]},
     config: { t:'⚙️ Configuración', i:'Todo lo que se configura una vez. Tocá una sección para entrar; "atrás" vuelve al menú.', s:[
