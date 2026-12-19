@@ -1081,6 +1081,7 @@ body{font-family:'Inter',sans-serif;background:var(--bg);color:var(--text);displ
 .btn-full{width:100%}
 .fab{position:fixed;bottom:calc(var(--nav-h) + 16px);right:16px;z-index:20;width:56px;height:56px;border-radius:50%;background:var(--accent);color:#ffffff;border:none;font-size:26px;cursor:pointer;box-shadow:0 4px 20px rgba(26,58,107,.35);display:none;align-items:center;justify-content:center;transition:transform .15s}
 .fab:active{transform:scale(.93)}
+.fab.ext{width:auto;padding:0 22px;border-radius:28px;font-size:17px;font-weight:800;white-space:nowrap;gap:6px}
 .form-group{margin-bottom:14px}
 .form-row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .fl{display:block;font-size:13px;color:var(--text3);text-transform:uppercase;letter-spacing:.8px;font-weight:500;margin-bottom:5px}
@@ -4663,6 +4664,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.73', f:'19/12/2026', t:[
+    'Productos: el botón redondo "+" de abajo ahora dice "+ Nuevo producto", para que se entienda cómo cargar un producto.',
+  ]},
   {v:'4.22.72', f:'19/12/2026', t:[
     'Tienda: en la ventana de variantes, "Unidades" y "📦 Bultos x8" se ven más grandes y pegados a sus botones, cada uno en su propio recuadro.',
   ]},
@@ -5238,6 +5242,8 @@ function showPage(p) {
   const fab = document.querySelector('.fab');
   const showFab = !['categorias','tienda','stock','cli-detalle','prov-detalle','prod-historial','prod-historial','grupos','nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto','config','suscripcion','exportar'].includes(p);
   if(fab) fab.style.display = showFab ? 'flex' : 'none';
+  // 4.22.73: en Productos el + dice qué hace
+  if(fab) { const ext = (p === 'productos'); fab.classList.toggle('ext', ext); fab.textContent = ext ? '+ Nuevo producto' : '+'; fab.setAttribute('aria-label', ext ? 'Nuevo producto' : 'Agregar'); }
   const nav = document.querySelector('.bottom-nav');
   if(nav) nav.style.display = ['nueva-factura','resumen-factura','nueva-compra','resumen-compra','reparto','cobrar-reparto'].includes(p) ? 'none' : '';
   if(p==='dashboard') updDash();
@@ -7285,7 +7291,7 @@ function renderProds(q) {
   }
   if(!list.length) {
     if(!(S.products||[]).length && !q) {
-      grid.innerHTML='<div style="grid-column:1/-1"><div class="empty" style="padding:30px 16px"><div class="ei" style="opacity:1">&#128230;</div><h3>Todavía no cargaste productos</h3><p style="margin-bottom:16px;line-height:1.5">Podés cargarlos de a uno con "+ Producto", o todos juntos desde una planilla.</p><button type="button" class="btn btn-primary" onclick="impAbrir()">📥 Importar desde Excel / CSV</button></div></div>';
+      grid.innerHTML='<div style="grid-column:1/-1"><div class="empty" style="padding:30px 16px"><div class="ei" style="opacity:1">&#128230;</div><h3>Todavía no cargaste productos</h3><p style="margin-bottom:16px;line-height:1.5">Podés cargarlos de a uno con el botón "+ Nuevo producto" de abajo, o todos juntos desde una planilla.</p><button type="button" class="btn btn-primary" onclick="impAbrir()">📥 Importar desde Excel / CSV</button></div></div>';
       return;
     }
     grid.innerHTML='<div style="grid-column:1/-1"><div class="empty"><div class="ei">&#128230;</div><h3>Sin resultados</h3></div></div>';
