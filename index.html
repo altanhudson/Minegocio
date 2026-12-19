@@ -4663,6 +4663,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.72', f:'19/12/2026', t:[
+    'Tienda: en la ventana de variantes, "Unidades" y "📦 Bultos x8" se ven más grandes y pegados a sus botones, cada uno en su propio recuadro.',
+  ]},
   {v:'4.22.71', f:'19/12/2026', t:[
     'Tienda: en la ventana de variantes, los productos con bulto muestran dos contadores iguales, "Unidades" y "📦 Bultos x8", cada uno con su − y +. Antes el bulto era una etiqueta chica y la gente terminaba cargando una unidad.',
   ]},
@@ -18674,8 +18677,8 @@ function _tnVarFilaHtml(p, v) {
     const cont = function(lbl, n, fMenos, fMas){
       const on = n > 0;
       const b2 = function(txt, fn, act){ return '<button onclick="'+fn+'(\''+prodId+'\',\''+vEsc+'\')" aria-label="'+(txt==='+'?'Sumar ':'Restar ')+lbl+'" style="width:40px;height:40px;border-radius:10px;font-size:22px;font-weight:800;cursor:pointer;line-height:1;'+(act?'background:#3483fa;color:#fff;border:none':'background:#fff;color:'+(on?'#3483fa':'#b8bfcc')+';border:1.5px solid '+(on?'#9cc2f7':'#e3e7ee'))+'">'+txt+'</button>'; };
-      return '<div style="display:flex;align-items:center;gap:8px;margin-top:8px">'
-        + '<div style="flex:1;min-width:0;font-size:14px;font-weight:700;color:'+(on?'#1a4fa0':'#4b5563')+'">'+lbl+'</div>'
+      return '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 10px;border-radius:12px;background:'+(on?'#d6e6ff':'#f1f3f6')+';border:1.5px solid '+(on?'#9cc2f7':'#e3e7ee')+'">'
+        + '<div style="flex:1;min-width:0;text-align:right;font-size:17px;font-weight:800;color:'+(on?'#1a4fa0':'#1f2937')+';line-height:1.15">'+lbl+'</div>'
         + b2('−', fMenos, false)
         + '<span style="font-weight:800;font-size:17px;min-width:22px;text-align:center;color:'+(on?'#1a4fa0':'#b8bfcc')+'">'+(on ? _qtyHtml(n) : '0')+'</span>'
         + b2('+', fMas, true)
