@@ -2503,6 +2503,9 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       <div class="form-group"><label class="fl">CUIT / ID Fiscal <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="text" id="c-tax" placeholder="Opcional"></div>
       <div class="form-group"><label class="fl">Notas <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><textarea id="c-notes" placeholder="Notas..."></textarea></div>
       <div class="form-group"><label class="fl">Mensaje al enviar factura <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="text" id="c-invmsg" placeholder="Gracias por su compra 🙏"></div>
+      <div class="form-group" id="c-cumple-group"><label class="fl">🎂 Cumpleaños <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional · día y mes)</span></label>
+        <div style="display:flex;gap:8px"><select id="c-cumple-d" onchange="cliCumpleUI()" style="flex:1"><option value="">Día</option></select><select id="c-cumple-m" onchange="cliCumpleUI()" style="flex:2"><option value="">Mes</option></select></div>
+        <div id="c-cumple-msg-box" style="display:none;margin-top:8px"><input type="text" id="c-cumple-msg" maxlength="40" placeholder="¡Feliz cumple! 🎂 (se ve en la tienda ese día)"><div style="font-size:11px;color:var(--text3);margin-top:3px">Lo que escribas lo ve el cliente en grande al entrar a la tienda ese día. Vacío: "¡Feliz cumpleaños! 🎂".</div></div></div>
       <div class="form-group" id="c-prev-group"><label class="fl">Compras previas (historial externo) <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="c-prevCompras" placeholder="0" inputmode="numeric" min="0"></div>
     </div>
     <div class="modal-footer">
@@ -4424,6 +4427,7 @@ function _armarFichasTienda() {
       .sort(function(a, b){ return String(a.date || '').localeCompare(String(b.date || '')) || ((a.ts || 0) - (b.ts || 0)) || String(a.id).localeCompare(String(b.id)); })
       .map(_fichaFactura);
     const cli = { id: c.id, name: c.name || '', credito: Number(c.credito) || 0, nf: todas.length };
+    if(/^\d{2}-\d{2}$/.test(c.cumple || '')) { cli.cumple = c.cumple; cli.cumpleMsg = String(c.cumpleMsg || '').slice(0, 40); }   // 4.22.74
     claves.forEach(function(k){
       const f = fichas[k] = fichas[k] || { v: 1, clientes: [], facturas: [] };
       f.clientes.push(cli);
@@ -4664,6 +4668,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.74', f:'19/12/2026', t:[
+    'Clientes: nuevo campo 🎂 Cumpleaños (día y mes) con un mensaje corto de hasta 40 letras. El día del cumpleaños, el cliente ve en la tienda un cartel grande con ese mensaje (si lo dejás vacío dice "¡Feliz cumpleaños! 🎂"). Solo se publica el día y el mes, no el año.',
+    'Arreglo: al editar un cliente se borraba su saldo a favor y otros datos internos de la ficha. Ahora se conservan.',
+  ]},
   {v:'4.22.73', f:'19/12/2026', t:[
     'Productos: el botón redondo "+" de abajo ahora dice "+ Nuevo producto", para que se entienda cómo cargar un producto.',
   ]},
@@ -8049,18 +8057,48 @@ function openCli(id) {
     document.getElementById('c-notes').value = c.notes||'';
     document.getElementById('c-invmsg').value = c.invmsg||'';
     document.getElementById('c-prevCompras').value = c.prevCompras||'';
+    cliCumpleCargar(c.cumple, c.cumpleMsg);
   } else {
     document.getElementById('mcli-title').textContent = 'Nuevo Cliente';
     ['c-name','c-phone','c-email','c-addr','c-tax','c-notes','c-prevCompras','c-invmsg'].forEach(f=>document.getElementById(f).value='');
     document.getElementById('c-type').value='persona';
+    cliCumpleCargar('', '');
   }
   // 4.11.0: "Compras previas" viene del programa anterior de Surtimar; no se muestra en otros negocios
   try { const _pg = document.getElementById('c-prev-group'); if(_pg) _pg.style.display = (typeof _esOtroNegocio === 'function' && _esOtroNegocio()) ? 'none' : ''; } catch(e) {}
   document.getElementById('mcli').classList.add('open');
 }
+// 4.22.74: cumpleanos del cliente (se guarda como "MM-DD", sin año) y mensaje para la tienda
+const _MESES_CUMPLE = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre'];
+function cliCumpleCargar(cumple, msg) {
+  const d = document.getElementById('c-cumple-d'), m = document.getElementById('c-cumple-m');
+  if(!d || !m) return;
+  if(d.options.length < 2) {
+    for(let i = 1; i <= 31; i++) d.add(new Option(String(i), String(i)));
+    _MESES_CUMPLE.forEach(function(n, i){ m.add(new Option(n, String(i + 1))); });
+  }
+  const mt = /^(\d{2})-(\d{2})$/.exec(cumple || '');
+  d.value = mt ? String(+mt[2]) : ''; m.value = mt ? String(+mt[1]) : '';
+  document.getElementById('c-cumple-msg').value = mt ? (msg || '') : '';
+  cliCumpleUI();
+}
+function cliCumpleUI() {
+  const d = document.getElementById('c-cumple-d').value, m = document.getElementById('c-cumple-m').value;
+  document.getElementById('c-cumple-msg-box').style.display = (d && m) ? '' : 'none';
+}
+function cliCumpleValor() {
+  const d = +document.getElementById('c-cumple-d').value, m = +document.getElementById('c-cumple-m').value;
+  if(!d || !m) return { cumple: '', cumpleMsg: '' };
+  const maxD = [31,29,31,30,31,30,31,31,30,31,30,31][m - 1];
+  if(d > maxD) return { error: _MESES_CUMPLE[m - 1] + ' no tiene día ' + d };
+  return { cumple: String(m).padStart(2,'0') + '-' + String(d).padStart(2,'0'), cumpleMsg: document.getElementById('c-cumple-msg').value.trim().slice(0, 40) };
+}
 function saveCli() {
   const name = document.getElementById('c-name').value.trim();
   if(!name) { toast('Ingresa el nombre'); return; }
+  const _cv = cliCumpleValor();
+  if(_cv.error) { toast(_cv.error); return; }
+  const _prev = S.editId ? S.clients.find(x=>x.id===S.editId) : null;
   const c = {
     id: S.editId||'CLI-'+String(S.nCli++).padStart(3,'0'), name,
     type:document.getElementById('c-type').value,
@@ -8071,8 +8109,12 @@ function saveCli() {
     notes:document.getElementById('c-notes').value,
     prevCompras:(function(){ const g=document.getElementById('c-prev-group'); if(g && g.style.display==='none'){ const o=S.editId?S.clients.find(x=>x.id===S.editId):null; return (o&&o.prevCompras)||0; } return parseInt(document.getElementById('c-prevCompras').value)||0; })(),
     invmsg:document.getElementById('c-invmsg').value.trim(),
+    cumple:_cv.cumple, cumpleMsg:_cv.cumpleMsg,
     color: S.editId?(S.clients.find(x=>x.id===S.editId)||{}).color||CCOLS[0]:CCOLS[S.clients.length%CCOLS.length]
   };
+  // 4.22.74: se conservan los campos de la ficha que este formulario no edita (saldo a favor, claves de la tienda, etc.)
+  if(_prev) { const _c2 = Object.assign({}, _prev, c); Object.keys(c).forEach(function(k){ _c2[k] = c[k]; }); Object.keys(_c2).forEach(function(k){ delete c[k]; }); Object.assign(c, _c2); }
+  if(!c.cumple) { delete c.cumple; delete c.cumpleMsg; }
   if(S.editId){const i=S.clients.findIndex(x=>x.id===S.editId);S.clients[i]=c;}else S.clients.push(c);
   try{_markDirty('clients', c.id);}catch(e){}
   renderClis(); updDash(); save(['clients','nCli']); closeM('mcli'); toast('Cliente guardado');
@@ -16677,6 +16719,7 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
       </div>
       <div class="tn-hola"><span id="tienda-saludo"></span><span id="tienda-saldo-info" style="display:none" onclick="tnAbrirPerfil()"></span></div>
       <div id="tienda-nivel-info"></div>
+      <div id="tienda-cumple"></div>
       <button id="tienda-logout-btn" onclick="tiendaCerrarSesion()">Cambiar</button>
       <button id="tienda-cart-btn" onclick="tiendaVerCarrito()"><span id="tienda-badge" style="display:none">0</span></button>
       <div class="tn-buscar">
@@ -17851,7 +17894,27 @@ function tiendaRenderSaldo() {
     saldoEl.style.display = 'none';
   }
 }
+// 4.22.74: cartel de cumpleaños (el dia del cumple del cliente; con X para cerrarlo)
+let _tnCumpleCerrado = false;
+function tiendaCumpleHoy(cumple) {
+  const mt = /^(\d{2})-(\d{2})$/.exec(cumple || ''); if(!mt) return false;
+  const h = new Date(), m = +mt[1], d = +mt[2];
+  if(m === 2 && d === 29 && !(new Date(h.getFullYear(), 1, 29).getMonth() === 1)) return h.getMonth() === 1 && h.getDate() === 28;   // año no bisiesto: 28/02
+  return h.getMonth() + 1 === m && h.getDate() === d;
+}
+function tiendaRenderCumple() {
+  const el = document.getElementById('tienda-cumple'); if(!el) return;
+  const c = (typeof TC_CLI !== 'undefined') ? TC_CLI : null;
+  if(_tnCumpleCerrado || !c || !c.id || TC_PHONE === 'admin' || !tiendaCumpleHoy(c.cumple)) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const msg = String(c.cumpleMsg || '').trim().slice(0, 40) || '¡Feliz cumpleaños! 🎂';
+  el.style.display = 'block';
+  el.innerHTML = '<div style="position:relative;margin:10px 0 4px;padding:18px 40px 18px 16px;border-radius:16px;background:linear-gradient(135deg,#ffd43b,#ffb703);color:#1a1a2e;text-align:center;box-shadow:0 4px 16px rgba(0,0,0,.25)">'
+    + '<button onclick="_tnCumpleCerrado=true;tiendaRenderCumple()" aria-label="Cerrar" style="position:absolute;top:6px;right:8px;width:32px;height:32px;border:none;border-radius:50%;background:rgba(0,0,0,.12);color:#1a1a2e;font-size:18px;font-weight:800;cursor:pointer">✕</button>'
+    + '<div style="font-size:34px;line-height:1">🎂🎉</div>'
+    + '<div style="font-size:24px;font-weight:900;line-height:1.2;margin-top:6px;word-break:break-word">' + _tnEsc(msg) + '</div></div>';
+}
 function tiendaRenderNivel() {
+  try { tiendaRenderCumple(); } catch(err) {}   // 4.22.74
   const el = document.getElementById('tienda-nivel-info');
   if(!el) return;
   if(!fideActiva() || !TC_CLI || !TC_CLI.id) { el.style.display='none'; return; }
