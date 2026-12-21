@@ -4668,6 +4668,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.75', f:'21/12/2026', t:[
+    'Enviar factura: si al armar el pedido faltaron productos y los pasaste a otro día, el mensaje que acompaña la factura (el de la ficha del cliente) suma al final "Quedaron pendientes para el martes 22/12:" con la lista de productos. Lo descartado o lo que todavía no pasaste a otro día no se menciona. Funciona al enviar la imagen, el PDF o el texto.',
+    'Al enviar el PDF, ahora también viaja el mensaje de la ficha del cliente (antes no).',
+  ]},
   {v:'4.22.74', f:'19/12/2026', t:[
     'Clientes: nuevo campo 🎂 Cumpleaños (día y mes) con un mensaje corto de hasta 40 letras. El día del cumpleaños, el cliente ve en la tienda un cartel grande con ese mensaje (si lo dejás vacío dice "¡Feliz cumpleaños! 🎂"). Solo se publica el día y el mes, no el año.',
     'Arreglo: al editar un cliente se borraba su saldo a favor y otros datos internos de la ficha. Ahora se conservan.',
@@ -16273,8 +16277,8 @@ async function shareInvoicePDF() {
     const filename = 'factura-' + inv.id + '.pdf';
     const file = new File([blob], filename, {type: 'application/pdf'});
     if(navigator.canShare && navigator.canShare({files: [file]})) {
-      navigator.share({ files: [file], title: 'Factura ' + inv.id })
-        .catch(function(e){ if(e.name !== 'AbortError') toast('No se pudo compartir'); });
+      { const _mp = _msgFacturaCliente(inv); const _dp = { files: [file], title: 'Factura ' + inv.id }; if(_mp) _dp.text = _mp; navigator.share(_dp)
+        .catch(function(e){ if(e.name !== 'AbortError') toast('No se pudo compartir'); }); }
     } else {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -16289,12 +16293,50 @@ async function shareInvoicePDF() {
   }
 }
 
+// 4.22.75: texto "Quedaron pendientes para el <dia>: ..." con lo que faltó y se pasó a otro día.
+// Solo cuenta lo pasado a una factura que existe, no está cancelada y es de hoy o futura.
+// Lo descartado o todavía sin pasar NO se menciona.
+function _msgPendientesPasados(inv) {
+  try {
+    const pas = (inv && Array.isArray(inv.faltantesPasados)) ? inv.faltantesPasados : [];
+    if(!pas.length) return '';
+    const hoy = localDateStr();
+    const porFecha = {}, orden = [];
+    pas.forEach(function(f) {
+      if(!f || !f.aFecha || f.aFecha < hoy) return;
+      const dest = (S.invoices||[]).find(function(i){ return i.id === f.aFactura; });
+      if(!dest || dest.status === 'cancelada') return;
+      const nom = String(f.desc || f.name || 'Producto');
+      const q = Number(f.qty) || 0;
+      if(q <= 0) return;
+      if(!porFecha[f.aFecha]) { porFecha[f.aFecha] = {}; orden.push(f.aFecha); }
+      porFecha[f.aFecha][nom] = (porFecha[f.aFecha][nom] || 0) + q;
+    });
+    if(!orden.length) return '';
+    orden.sort();
+    const dias = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
+    return orden.map(function(fe) {
+      const pp = fe.split('-'); const d = new Date(+pp[0], +pp[1]-1, +pp[2]);
+      let t = 'Quedaron pendientes para el ' + dias[d.getDay()] + ' ' + pp[2] + '/' + pp[1] + ':';
+      Object.keys(porFecha[fe]).forEach(function(nom) { t += '\n\u2022 ' + nom + ' x' + porFecha[fe][nom]; });
+      return t;
+    }).join('\n\n');
+  } catch(e) { return ''; }
+}
+// Mensaje de la ficha del cliente + pendientes (cualquiera de los dos puede faltar).
+function _msgFacturaCliente(inv) {
+  const cli = (S.clients||[]).find(function(c){ return c.id === inv.clientId; });
+  const base = cli && cli.invmsg ? String(cli.invmsg) : '';
+  const pend = _msgPendientesPasados(inv);
+  return [base, pend].filter(Boolean).join('\n\n');
+}
+
 function _doShareCanvas(canvas, inv, dest) {
   canvas.toBlob(function(blob) {
     const filename = 'factura-' + inv.id + '.png';
     const file = new File([blob], filename, {type: 'image/png'});
     const cli = S.clients.find(function(c){return c.id===inv.clientId;});
-    const cliMsg = cli && cli.invmsg ? cli.invmsg : '';
+    const cliMsg = _msgFacturaCliente(inv);
 
     if(dest === 'download') {
       const url = URL.createObjectURL(blob);
@@ -16351,7 +16393,7 @@ function shareInvoiceText() {
   txt += '\n*Total: $'+inv.total.toFixed(2)+'*';
   if(inv.saldo>0) txt += '\nSaldo pendiente: $'+inv.saldo.toFixed(2);
   const cli = S.clients.find(function(c){return c.id===inv.clientId;});
-  if(cli && cli.invmsg) txt += '\n\n'+cli.invmsg;
+  { const _mc = _msgFacturaCliente(inv); if(_mc) txt += '\n\n'+_mc; }
   const encoded = encodeURIComponent(txt);
   elegirTelefonoParaEnviar(cli, function(phone) {
     const url = phone ? 'https://wa.me/54'+phone+'?text='+encoded : 'https://wa.me/?text='+encoded;
