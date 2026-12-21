@@ -4668,6 +4668,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.76', f:'21/12/2026', t:[
+    'Saldo a favor: ahora todas las pantallas muestran el mismo número (total − pagos − saldo a favor): la imagen que se manda al cliente, Cobrar, "Cobrar a cliente", Reparto, la tarjeta y el saldo anterior ("Ant:"). El saldo a favor se descuenta solo, primero de la factura más vieja sin pagar.',
+    'Al pasar faltantes a otro día ya no pregunta si querés aplicar el saldo a favor: queda para la factura que estás entregando.',
+    'Si cargás un pago igual al saldo a favor del cliente, la app te pregunta si es plata nueva, para no contarlo dos veces.',
+  ]},
   {v:'4.22.75', f:'21/12/2026', t:[
     'Enviar factura: si al armar el pedido faltaron productos y los pasaste a otro día, el mensaje que acompaña la factura (el de la ficha del cliente) suma al final "Quedaron pendientes para el martes 22/12:" con la lista de productos. Lo descartado o lo que todavía no pasaste a otro día no se menciona. Funciona al enviar la imagen, el PDF o el texto.',
     'Al enviar el PDF, ahora también viaja el mensaje de la ficha del cliente (antes no).',
@@ -8295,7 +8300,7 @@ function _favorTiendaPendiente(inv) {
   if(!((inv.saldo||0) > 0.5)) return 0;
   const cli = S.clients.find(c=>c.id===inv.clientId);
   if(!cli || !((cli.credito||0) > 0.5)) return 0;
-  return Math.min(cli.credito, inv.saldo);
+  return _favorDeFac(inv);   // 4.22.76: primero se descuenta de las facturas mas viejas
 }
 function ofrecerFavorTienda(invId) {
   try {
@@ -8637,7 +8642,7 @@ function cliSearchSelect(id, name) {
   const aviso = document.getElementById('cli-deuda-aviso');
   if(aviso) {
     const pendientes = S.invoices.filter(i=>i.clientId===id&&i.status!=='pagada'&&i.status!=='cancelada'&&i.type!=='presupuesto'&&i.type!=='cigarrillos');
-    const deuda = pendientes.reduce((s,i)=>s+(i.saldo||0),0);
+    const deuda = pendientes.reduce((s,i)=>s+_saldoNeto(i),0);
     if(deuda>0) {
       aviso.style.display='';
       aviso.textContent='⚠️ '+pendientes.length+' factura'+(pendientes.length>1?'s':'')+" pendiente"+(pendientes.length>1?'s':'')+' · Debe $'+deuda.toFixed(0);
@@ -10048,6 +10053,11 @@ function saveInv() {
   const extAmt=sub*(extPct/100);
   const total=sub-ret-extAmt;
   const pago=parseFloat(document.getElementById('i-pago').value)||0;
+  if(pago>0) {   // 4.22.76
+    const _pv = (window.invEditId||S.editId) ? S.invoices.find(x=>x.id===(window.invEditId||S.editId)) : null;
+    const _yp = _pv ? (_pv.pagos||[]).reduce((s,p)=>s+(+p.monto||0),0) : 0;
+    if(!_pagoNoEsFavor(cid, pago, total-_yp)) { document.getElementById('i-pago').value=''; try{ calcPago(); }catch(e){} window._aplicarCreditoEnFactura=false; _savingInv=false; toast('Se sacó el pago: el saldo a favor ya se descuenta solo. Guardá de nuevo.'); return; }
+  }
   const saldo=total-pago;
   let status=document.getElementById('i-status').value;
   if(pago>0) status=saldo<=0?'pagada':'pendiente';
@@ -10849,16 +10859,8 @@ function crearFacturaPendientes(invId, fecha) {
   };
   _fTotales(nueva);
   if(!(nueva.descRetiro > 0)) nueva.descRetiroPct = 0;
-  // Saldo a favor del cliente: misma pregunta que al hacer una factura nueva
-  if(cli && (cli.credito||0) > 0.5) {
-    if(confirm('Este cliente tiene $'+(cli.credito).toFixed(0)+' a favor.\n\n¿Querés aplicarlo a esta factura?')) {
-      const aAplicar = Math.min(cli.credito, nueva.total);
-      if(aAplicar > 0) {
-        nueva.pagos.push({monto:aAplicar, method:'a favor', date:fecha});
-        cli.credito = cli.credito - aAplicar;
-      }
-    }
-  }
+  // 4.22.76: al pasar faltantes no se pregunta por el saldo a favor: queda en la ficha y se
+  // descuenta solo, primero de la factura mas vieja sin pagar (la que se entrega hoy).
   nueva.saldo = Math.max(0, nueva.total - _fPagado(nueva));
   nueva.status = nueva.saldo <= 0 ? 'pagada' : 'pendiente';
   inv.faltantesPasados = (Array.isArray(inv.faltantesPasados) ? inv.faltantesPasados : [])
@@ -10866,8 +10868,8 @@ function crearFacturaPendientes(invId, fecha) {
   inv.faltantes = [];
   S.invoices.unshift(nueva);
   try{ recalcAllStocks(); recalcClientCredits(); }catch(e){}
-  try{ _markDirty('invoices', inv.id); _markDirty('invoices', nueva.id); if(cli) _markDirty('clients', cli.id); }catch(e){}
-  try{ save(['invoices','clients','products','nInv'], true); }catch(e){}
+  try{ _markDirty('invoices', inv.id); _markDirty('invoices', nueva.id); }catch(e){}
+  try{ save(['invoices','products','nInv'], true); }catch(e){}
   _fRefrescar(inv.id);
   try{ updDash(); }catch(e){}
   try{ renderProds(); }catch(e){}
@@ -11024,7 +11026,7 @@ function _invBarDiaHtml(){
   if(S.invDia === 'viejas') {
     const v = fac.filter(i=>i.date < hoy && _invSinCobrar(i));
     tit = 'Sin cobrar de días anteriores';
-    sub = v.length+' factura'+(v.length!==1?'s':'')+' · '+fmtPesos(v.reduce((s,i)=>s+(i.saldo||0),0));
+    sub = v.length+' factura'+(v.length!==1?'s':'')+' · '+fmtPesos(v.reduce((s,i)=>s+_saldoNeto(i),0));
   } else {
     const d = S.invDia;
     const del = fac.filter(i=>i.date===d && i.status!=='cancelada');
@@ -11033,7 +11035,7 @@ function _invBarDiaHtml(){
     sub = del.length+' factura'+(del.length!==1?'s':'')+' · '+fmtPesos(del.reduce((s,i)=>s+(i.total||0),0));
     if(d <= hoy) {
       const sc = del.filter(_invSinCobrar);
-      if(sc.length) pend = '<div style="font-size:13px;font-weight:700;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 10px;margin-top:6px">'+sc.length+' sin cobrar este día · '+fmtPesos(sc.reduce((s,i)=>s+(i.saldo||0),0))+'</div>';
+      if(sc.length) pend = '<div style="font-size:13px;font-weight:700;color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:6px 10px;margin-top:6px">'+sc.length+' sin cobrar este día · '+fmtPesos(sc.reduce((s,i)=>s+_saldoNeto(i),0))+'</div>';
     }
   }
   const viejas = fac.filter(i=>i.date < hoy && _invSinCobrar(i));
@@ -11109,15 +11111,7 @@ function renderInvs() {
     const saldo = inv.status==='pagada' ? 0 : (inv.saldo||0);
     // Calcular crédito RESIDUAL: descontar lo que el crédito ya "cubre" en facturas
     // anteriores (más antiguas) del mismo cliente que también están pendientes.
-    const _cliCard = S.clients.find(c=>c.id===inv.clientId);
-    const _credTotal = (_cliCard && _cliCard.credito > 0) ? _cliCard.credito : 0;
-    const _creditoUsadoAntes = S.invoices
-      .filter(i => i.clientId===inv.clientId && i.id!==inv.id && i.status!=='pagada' && i.status!=='cancelada' && i.type!=='presupuesto' && (i.date < inv.date || (i.date===inv.date && i.id < inv.id)))
-      .reduce((usado, i) => {
-        const disp = Math.max(0, _credTotal - usado);
-        return usado + Math.min(i.saldo||0, disp);
-      }, 0);
-    const _credCard = Math.max(0, _credTotal - _creditoUsadoAntes);
+    const _credCard = _creditoResidualParaFac(inv);
     const _saldoConCredito = Math.max(0, saldo - _credCard);
     const _cubiertoPorCredito = saldo > 0 && _credCard >= saldo;
     const _parcialPorCredito = saldo > 0 && _credCard > 0 && _credCard < saldo;
@@ -11139,7 +11133,7 @@ function renderInvs() {
     +'<div style="display:flex;align-items:flex-start;justify-content:space-between;padding:12px 14px 6px">'
     +'<div style="font-weight:900;font-size:18px;color:var(--text);flex:1;line-height:1.2">'+inv.clientName+'</div>'
     +(()=>{
-      const deudaAnterior = _deudaAnteriorFacturas(inv).reduce((s,i)=>s+(i.saldo||0),0);   // 4.22.5: solo las anteriores
+      const deudaAnterior = _deudaAnteriorFacturas(inv).reduce((s,i)=>s+_saldoNeto(i),0);   // 4.22.5: solo las anteriores
       const totalDeuda = _saldoConCredito + deudaAnterior;
       const montoMostrar = _cubiertoPorCredito ? 0 : _parcialPorCredito ? _saldoConCredito : ((inv.saldo||0) < inv.total ? (inv.saldo||0) : inv.total);
       return '<div style="text-align:right;flex-shrink:0;padding-left:8px">'
@@ -11382,6 +11376,30 @@ function openShareInvoice(id) {
   }, 400);
 }
 
+// 4.22.76: UNA sola cuenta para todas las pantallas: total - pagos - saldo a favor.
+// El saldo a favor del cliente se descuenta primero de la factura mas vieja sin pagar.
+function _facAntes(a, b) {
+  if((a.date||'') !== (b.date||'')) return (a.date||'') < (b.date||'');
+  if(a.ts && b.ts && a.ts !== b.ts) return a.ts < b.ts;
+  return (a.id||'') < (b.id||'');
+}
+function _saldoBruto(inv) { return typeof inv.saldo === 'number' ? inv.saldo : (+inv.total||0); }
+function _favorDeFac(inv) {   // saldo a favor que le toca a esta factura (nunca mas de lo que debe)
+  if(!inv || inv.status === 'pagada' || inv.status === 'cancelada' || inv.type === 'presupuesto') return 0;
+  return Math.min(Math.max(0, _saldoBruto(inv)), _creditoResidualParaFac(inv));
+}
+function _saldoNeto(inv) {
+  if(!inv || inv.status === 'pagada' || inv.status === 'cancelada') return 0;
+  return Math.max(0, _saldoBruto(inv) - _favorDeFac(inv));
+}
+// Evita cargar como plata nueva un pago que en realidad es el saldo a favor que ya se descuenta solo
+function _pagoNoEsFavor(cid, monto, falta) {
+  const cli = (S.clients||[]).find(function(c){ return c.id === cid; });
+  const cred = cli ? (cli.credito||0) : 0;
+  if(!(cred > 0.5) || !(monto > 0) || Math.abs(monto - cred) >= 1 || Math.abs(monto - (falta||0)) < 1) return true;
+  return confirm('⚠️ '+(cli.name||'El cliente')+' tiene $'+cred.toFixed(0)+' de saldo a favor, y la app ya lo descuenta sola.\n\nEstás cargando un pago por ese mismo monto. ¿Es plata que te dio ahora?\n\nAceptar: sí, es plata nueva.\nCancelar: no, era el saldo a favor (no se carga nada).');
+}
+
 // Crédito residual disponible para una factura específica,
 // descontando lo ya usado en facturas anteriores del mismo cliente.
 function _creditoResidualParaFac(inv) {
@@ -11389,7 +11407,7 @@ function _creditoResidualParaFac(inv) {
   const credTotal = cli && cli.credito > 0 ? cli.credito : 0;
   if(credTotal <= 0) return 0;
   const usado = S.invoices
-    .filter(i => i.clientId===inv.clientId && i.id!==inv.id && i.status!=='pagada' && i.status!=='cancelada' && i.type!=='presupuesto' && (i.date < inv.date || (i.date===inv.date && i.id < inv.id)))
+    .filter(i => i.clientId===inv.clientId && i.id!==inv.id && i.status!=='pagada' && i.status!=='cancelada' && i.type!=='presupuesto' && _facAntes(i, inv))
     .reduce(function(u, i) {
       const disp = Math.max(0, credTotal - u);
       return u + Math.min(i.saldo||0, disp);
@@ -11435,8 +11453,9 @@ function openQPago(id) {
   const credito = _creditoResidualParaFac(inv);
   const debe = Math.max(0, (inv.saldo||0) - credito);
   // Avisar si el cliente tiene facturas viejas impagas: este pago NO las salda.
-  const anteriores = _facturasAnterioresPendientes(inv);
-  const deudaAnterior = anteriores.reduce(function(s,i){ return s+(i.saldo||0); }, 0);
+  const anteriores = _facturasAnterioresPendientes(inv).filter(function(i){ return _saldoNeto(i) > 0.5; });
+  const deudaAnterior = anteriores.reduce(function(s,i){ return s+_saldoNeto(i); }, 0);
+  const yaPagado = (inv.pagos||[]).reduce(function(s,p){ return s+(+p.monto||0); }, 0);
   let avisoAnterior = '';
   if(deudaAnterior > 0) {
     avisoAnterior = '<div style="background:#fff4ed;border:1.5px solid #f7941d;border-radius:8px;padding:9px 11px;margin-top:10px;font-size:12.5px;font-weight:700;color:#9a4f0a;line-height:1.4">'
@@ -11447,6 +11466,7 @@ function openQPago(id) {
   }
   document.getElementById('mqpago-info').innerHTML =
     '<div style="display:flex;justify-content:space-between"><span>Total factura</span><strong>$'+inv.total.toFixed(2)+'</strong></div>'
+    +(yaPagado>0?'<div style="display:flex;justify-content:space-between"><span>Ya pagado</span><strong style="color:var(--green)">-$'+yaPagado.toFixed(2)+'</strong></div>':'')
     +(credito>0?'<div style="display:flex;justify-content:space-between"><span>Saldo a favor</span><strong style="color:var(--green)">-$'+credito.toFixed(2)+'</strong></div>':'')
     +'<div style="display:flex;justify-content:space-between"><span>Saldo pendiente</span><strong style="color:var(--accent3)">$'+debe.toFixed(2)+'</strong></div>'
     +avisoAnterior;
@@ -11481,7 +11501,8 @@ async function saveQPago() {
   if(!monto && _creditoResidualParaFac(inv) <= 0) { toast('Ingresá un monto'); return; }
   const method = document.getElementById('qp-method').value || 'efectivo';
   const cliQ = S.clients.find(c=>c.id===inv.clientId);
-  const creditoDisp = _creditoResidualParaFac(inv);
+  const creditoDisp = _favorDeFac(inv);   // 4.22.76: solo lo que hace falta; el resto sigue a favor
+  if(!_pagoNoEsFavor(inv.clientId, monto, _saldoNeto(inv))) { closeM('mqpago'); toast('No se cargó: el saldo a favor ya se descuenta solo'); return; }
   if(!inv.pagos) inv.pagos = [];
   // Aplicar crédito disponible como pago adicional
   const montoTotal = monto + creditoDisp;
@@ -11491,7 +11512,7 @@ async function saveQPago() {
     // Descontar solo el crédito residual usado del crédito total del cliente
     if(cliQ) cliQ.credito = Math.max(0, (cliQ.credito||0) - creditoDisp);
   }
-  inv.pagos.push({monto, method, date: localDateStr(), cob: _cobIdQ});
+  if(monto > 0) inv.pagos.push({monto, method, date: localDateStr(), cob: _cobIdQ});
   const totalPagado = inv.pagos.reduce((s,p)=>s+p.monto,0);
   inv.saldo = Math.max(0, inv.total - totalPagado);
   // Si pagó de más, el excedente SUMA al crédito del cliente (no lo reemplaza)
@@ -12835,12 +12856,19 @@ function pagocliSelectClient(cliId) {
     + '<div style="display:flex;justify-content:space-between;padding:10px 0 0;font-weight:700">'
     + '<span style="font-size:15px;font-weight:700">Total deuda</span>'
     + '<span style="font-family:Inter,sans-serif;color:#e63946;font-size:22px;font-weight:900">$' + totalDeuda.toFixed(0) + '</span>'
-    + '</div>';
+    + '</div>'
+    + (_pagocliFavor(totalDeuda) > 0 ? '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:15px;font-weight:700"><span>Saldo a favor</span><span style="color:var(--green)">-$' + _pagocliFavor(totalDeuda).toFixed(0) + '</span></div>'
+      + '<div style="display:flex;justify-content:space-between;padding:4px 0 0;font-size:15px;font-weight:700"><span>A cobrar</span><span style="color:#e63946;font-size:22px;font-weight:900">$' + (totalDeuda - _pagocliFavor(totalDeuda)).toFixed(0) + '</span></div>' : '');
 
-  document.getElementById('pagocli-monto').value = totalDeuda.toFixed(0);
+  document.getElementById('pagocli-monto').value = (totalDeuda - _pagocliFavor(totalDeuda)).toFixed(0);
   pagocliCalc();
 }
 
+// 4.22.76: saldo a favor que se usa en este cobro (nunca mas que la deuda)
+function _pagocliFavor(deuda) {
+  const c = pagocliSelected ? S.clients.find(function(x){ return x.id === pagocliSelected.id; }) : null;
+  return Math.min(Math.max(0, (c && c.credito) || 0), Math.max(0, deuda || 0));
+}
 function pagocliCalc() {
   if (!pagocliSelected) return;
   const monto = parseFloat(document.getElementById('pagocli-monto').value) || 0;
@@ -12853,19 +12881,20 @@ function pagocliCalc() {
   const res = document.getElementById('pagocli-resultado');
   const btn = document.getElementById('pagocli-btn');
 
-  if (monto <= 0) { res.innerHTML = ''; btn.disabled = true; return; }
+  const aCobrar = Math.round((totalDeuda - _pagocliFavor(totalDeuda)) * 100) / 100;
+  if (monto <= 0 && aCobrar > 0.5) { res.innerHTML = ''; btn.disabled = true; return; }
 
   btn.disabled = false;
 
-  if (monto < totalDeuda) {
-    const resta = totalDeuda - monto;
+  if (monto < aCobrar - 0.5) {
+    const resta = aCobrar - monto;
     res.innerHTML = '<div style="background:#ff6b3522;border:1px solid var(--accent3);border-radius:8px;padding:10px 12px;font-size:15px">'
       + '⚠️ Pago parcial — quedan <strong>$' + resta.toFixed(0) + '</strong> pendientes</div>';
-  } else if (monto === totalDeuda) {
+  } else if (monto <= aCobrar + 0.5) {
     res.innerHTML = '<div style="background:#22c55e22;border:1px solid var(--green);border-radius:8px;padding:10px 12px;font-size:15px">'
       + '✅ Salda toda la deuda exactamente</div>';
   } else {
-    const favor = monto - totalDeuda;
+    const favor = monto - aCobrar;
     res.innerHTML = '<div style="background:#22c55e22;border:1px solid var(--green);border-radius:8px;padding:10px 12px;font-size:15px">'
       + '✅ Salda toda la deuda y queda <strong style="color:var(--green)">$' + favor.toFixed(0) + ' a favor</strong></div>';
   }
@@ -12906,35 +12935,52 @@ function pagocliConfirm() {
   }
 
   const monto = parseFloat(document.getElementById('pagocli-monto').value) || 0;
-  if (monto <= 0) { toast('Ingresá un monto'); return; }
 
   const pendientes = S.invoices
     .filter(inv => inv.clientId === pagocliSelected.id && (inv.status === 'pendiente' || inv.status === 'pending' || (inv.saldo||0) > 0) && inv.status !== 'cancelada' && inv.type !== 'presupuesto')
-    .sort((a, b) => a.date.localeCompare(b.date)); // paga las más viejas primero
+    .sort((a, b) => _facAntes(a, b) ? -1 : 1); // paga las más viejas primero
+  // 4.22.76: el saldo a favor se descuenta primero
+  const _deudaT = pendientes.reduce((s, inv) => s + Math.max(0, inv.total - (inv.pagos || []).reduce((a, p) => a + p.monto, 0)), 0);
+  const favorUsa = _pagocliFavor(_deudaT);
+  if (monto <= 0 && _deudaT - favorUsa > 0.5) { toast('Ingresá un monto'); return; }
+  if (!_pagoNoEsFavor(pagocliSelected.id, monto, _deudaT - favorUsa)) { closeM('mpagocli'); toast('No se cargó: el saldo a favor ya se descuenta solo'); return; }
 
   let restante = monto;
+  let restaFavor = favorUsa;
+  const _tocadas = [];
   let facturasAct = 0;
   // 4.22.26: cada parte queda ligada al cobro (cob) y con la forma de pago elegida (antes quedaba siempre 'efectivo')
   const cobId = 'COB-'+Date.now();
   const method = document.getElementById('pagocli-method') ? document.getElementById('pagocli-method').value : 'efectivo';
 
   pendientes.forEach(inv => {
-    if (restante <= 0) return;
+    if (restante <= 0 && restaFavor <= 0) return;
     const pagado = (inv.pagos || []).reduce((a, p) => a + p.monto, 0);
-    const saldo = inv.total - pagado;
+    let saldo = inv.total - pagado;
     if (saldo <= 0) return;
-
-    const aplicar = Math.min(restante, saldo);
     if (!inv.pagos) inv.pagos = [];
-    inv.pagos.push({ monto: aplicar, method: method, date: localDateStr(), cob: cobId });
-    restante -= aplicar;
+    if (restaFavor > 0) {
+      const f = Math.min(restaFavor, saldo);
+      inv.pagos.push({ monto: f, method: 'a favor', date: localDateStr(), cob: cobId });
+      restaFavor -= f; saldo -= f;
+    }
+    const aplicar = Math.min(restante, saldo);
+    if (aplicar > 0) {
+      inv.pagos.push({ monto: aplicar, method: method, date: localDateStr(), cob: cobId });
+      restante -= aplicar;
+    }
 
     const nuevoPagado = (inv.pagos).reduce((a, p) => a + p.monto, 0);
     if (nuevoPagado >= inv.total) { inv.status = 'pagada'; inv.saldo = 0; } else { inv.saldo = inv.total - nuevoPagado; }
     inv.updatedAt = Date.now(); // crítico: sin esto el sync pisa la factura con la versión sin pagos
     try{ _markDirty('invoices', inv.id); }catch(e){}
+    _tocadas.push(inv.id);
     facturasAct++;
   });
+  if (favorUsa > 0) {
+    const cf = S.clients.find(c => c.id === pagocliSelected.id);
+    if (cf) { cf.credito = Math.max(0, (cf.credito || 0) - favorUsa); try{ _markDirty('clients', cf.id); }catch(e){} }
+  }
 
   // Si sobra, registrar crédito en el cliente
   if (restante > 0) {
@@ -12948,10 +12994,10 @@ function pagocliConfirm() {
     id: cobId,
     clientId: pagocliSelected.id,
     clientName: pagocliSelected.name,
-    monto: monto,
-    method: method,
+    monto: monto + favorUsa,
+    method: method + (favorUsa > 0 ? ' + a favor' : ''),
     date: localDateStr(),
-    facturas: pendientes.slice(0, facturasAct).map(i=>i.id),
+    facturas: _tocadas,
     aFavor: restante > 0 ? restante : 0
   });
   try{ _markDirty('cobranzas', cobId); }catch(e){}
@@ -13044,7 +13090,7 @@ function renderRepartoFacturas() {
   const pendientes = S.invoices.filter(i=>i.status==='pendiente' && i.type!=='presupuesto' && (i.date||'') <= hoy);
   const DIAS = ['dom','lun','mar','mié','jue','vie','sáb'];
   const fechaTxt = d => { if(!d) return 'Sin fecha'; const x = new Date(d+'T12:00:00'); return DIAS[x.getDay()]+' '+d.slice(8,10)+'/'+d.slice(5,7); };
-  const dineroSaldo = l => l.reduce((a,i)=>a+(i.saldo||i.total||0),0);
+  const dineroSaldo = l => l.reduce((a,i)=>a+_saldoNeto(i),0);
   const fila = inv => {
     const cli = S.clients.find(c=>c.id===inv.clientId);
     const sel = repartoSeleccionados.includes(inv.id);
@@ -13056,7 +13102,7 @@ function renderRepartoFacturas() {
       +'<div style="font-weight:600;font-size:14px">'+(cli?cli.name:inv.clientName||inv.clientId)+'</div>'
       +'<div style="font-size:14px;color:var(--text3)">'+inv.id+' · $'+inv.total.toFixed(0)+'</div>'
       +'</div>'
-      +'<div style="font-size:14px;color:var(--accent3);font-weight:600">$'+(inv.saldo||inv.total).toFixed(0)+' pendiente</div>'
+      +'<div style="font-size:14px;color:var(--accent3);font-weight:600">$'+_saldoNeto(inv).toFixed(0)+' pendiente</div>'
       +'</div>';
   };
   const deHoy = pendientes.filter(i=>i.date===hoy);
@@ -13152,7 +13198,7 @@ function renderRepartoRuta() {
       clientId: ck,
       clientName: cli ? cli.name : (inv ? (inv.clientName || inv.clientId) : invId),
       total: inv ? inv.total : 0,
-      saldo: saldo,
+      saldo: inv ? _saldoNeto(inv) : 0,   // 4.22.76: ya descontado el saldo a favor
       status: status,
       // 4.22.70: primero el orden de la ruta de hoy; las facturas nuevas, por el orden recordado del cliente
       sortKey: (invId in ordHoy) ? ordHoy[invId] : 1e5 + (typeof lastOrder[ck] === 'number' ? lastOrder[ck] : 1e6 + (prev[invId] ? prev[invId].i : 0))
@@ -13234,6 +13280,7 @@ function abrirCobrarReparto(rutaIdx) {
     +'<div style="font-size:14px;color:var(--text3)">Factura '+inv.id+'</div>'
     +'<div style="font-family:Inter,sans-serif;font-size:36px;font-weight:900;color:var(--accent3)">$'+item.saldo.toFixed(0)+'</div>'
     +'<div style="font-size:15px;color:var(--text3)">pendiente de cobro</div>'
+    +(_favorDeFac(inv)>0?'<div style="font-size:14px;font-weight:700;color:var(--green);margin-top:4px">Ya descontado el saldo a favor: $'+_favorDeFac(inv).toFixed(0)+'</div>':'')
     +'</div>'
     +'<div class="form-group"><label class="fl">Monto cobrado</label><input type="number" id="cobrar-rep-monto" value="'+item.saldo.toFixed(0)+'" inputmode="decimal" style="font-size:24px;font-weight:700;text-align:center" onfocus="this.select()"></div>'
     +'<div class="form-group"><label class="fl">Forma de pago</label><select id="cobrar-rep-method"><option value="efectivo">Efectivo</option><option value="transferencia">Transferencia</option><option value="debito">Débito</option><option value="credito">Crédito</option></select></div>'
@@ -13250,16 +13297,23 @@ function confirmarCobroReparto(rutaIdx) {
   const monto = parseFloat(document.getElementById('cobrar-rep-monto').value)||0;
   const method = document.getElementById('cobrar-rep-method').value;
   // 4.22.68: controles antes de guardar
-  if(monto <= 0) { toast('Poné el monto cobrado'); return; }
-  const _debe = inv.status === 'pagada' ? 0 : (typeof inv.saldo === 'number' ? inv.saldo : inv.total);
+  const _favR = _favorDeFac(inv);
+  const _debe = _saldoNeto(inv);
+  if(monto <= 0 && !(_favR > 0 && _debe <= 0.5)) { toast('Poné el monto cobrado'); return; }
+  if(!_pagoNoEsFavor(inv.clientId, monto, _debe)) return;
   if(monto > _debe + 0.5 && !confirm(_debe <= 0.5 ? 'Esta factura ya está pagada. ¿Registrar igual un pago de $'+monto.toFixed(0)+'?' : 'El monto ($'+monto.toFixed(0)+') es mayor a lo que debe ($'+_debe.toFixed(0)+'). ¿Guardarlo igual?')) return;
   if(window._cobRepEnCurso) return; window._cobRepEnCurso = true; setTimeout(function(){ window._cobRepEnCurso = false; }, 1500);
   // Register payment
   if(!inv.pagos) inv.pagos = [];
   const _cobIdR = 'COB-'+Date.now();
-  inv.pagos.push({date:localDateStr(), monto, method, cob:_cobIdR});
+  if(_favR > 0) {
+    inv.pagos.push({date:localDateStr(), monto:_favR, method:'a favor', cob:_cobIdR});
+    const _cR = S.clients.find(c=>c.id===inv.clientId);
+    if(_cR) { _cR.credito = Math.max(0, (_cR.credito||0) - _favR); try{ _markDirty('clients', _cR.id); }catch(e){} }
+  }
+  if(monto > 0) inv.pagos.push({date:localDateStr(), monto, method, cob:_cobIdR});
   if(!S.cobranzas) S.cobranzas = [];
-  S.cobranzas.push({id:_cobIdR, clientId:inv.clientId, clientName:inv.clientName, monto:monto, method:method, date:localDateStr(), facturas:[inv.id], aFavor:0});
+  S.cobranzas.push({id:_cobIdR, clientId:inv.clientId, clientName:inv.clientName, monto:monto+_favR, method:method+(_favR>0?' + a favor':''), date:localDateStr(), facturas:[inv.id], aFavor:0});
   inv.updatedAt = Date.now();
   try{ _markDirty('invoices', inv.id); _markDirty('cobranzas', _cobIdR); }catch(e){}
   const totalPagado = inv.pagos.reduce((s,p)=>s+p.monto,0);
@@ -16391,7 +16445,12 @@ function shareInvoiceText() {
     if(item.desc||item.prodId) txt += '\u2022 '+(item.desc||item.name||'Producto')+' x'+item.qty+' = $'+(item.qty*item.price).toFixed(2)+'\n';
   });
   txt += '\n*Total: $'+inv.total.toFixed(2)+'*';
-  if(inv.saldo>0) txt += '\nSaldo pendiente: $'+inv.saldo.toFixed(2);
+  if(inv.saldo>0) {
+    const _pg = (inv.pagos||[]).reduce(function(s,p){ return s+(+p.monto||0); }, 0), _fv = _favorDeFac(inv);
+    if(_pg > 0) txt += '\nPagos anteriores: -$'+_pg.toFixed(2);
+    if(_fv > 0) txt += '\nSaldo a favor: -$'+_fv.toFixed(2);
+    txt += '\n'+(_fv > 0 ? 'Total a pagar' : 'Saldo pendiente')+': $'+_saldoNeto(inv).toFixed(2);
+  }
   const cli = S.clients.find(function(c){return c.id===inv.clientId;});
   { const _mc = _msgFacturaCliente(inv); if(_mc) txt += '\n\n'+_mc; }
   const encoded = encodeURIComponent(txt);
@@ -16473,18 +16532,11 @@ function renderInvoiceHTML(inv) {
         +'<span style="font-size:26px;font-weight:900;font-family:Arial Black,Arial,sans-serif">$'+inv.total.toFixed(2)+'</span>'
       +'</div>'
       +(()=>{
-        const cli = S.clients.find(c=>c.id===inv.clientId);
-        const _credTotal = cli && cli.credito > 0 ? cli.credito : 0;
-        const _creditoUsadoAntesHTML = S.invoices
-          .filter(i => i.clientId===inv.clientId && i.id!==inv.id && i.status!=='pagada' && i.status!=='cancelada' && i.type!=='presupuesto' && (i.date < inv.date || (i.date===inv.date && i.id < inv.id)))
-          .reduce((usado, i) => {
-            const disp = Math.max(0, _credTotal - usado);
-            return usado + Math.min(i.saldo||0, disp);
-          }, 0);
-        const credito = Math.max(0, _credTotal - _creditoUsadoAntesHTML);
+        const credito = _favorDeFac(inv);   // 4.22.76: misma cuenta que Cobrar y la tarjeta
+        const saldoNeto = _saldoNeto(inv);
         const pagosAFavor = (inv.pagos||[]).filter(p=>p.method==='a favor').reduce((s,p)=>s+p.monto,0);
-        const facturasAnteriores = _deudaAnteriorFacturas(inv);   // 4.22.5: las anteriores a esta, aunque haya otras más nuevas
-        const deudaAnterior = facturasAnteriores.reduce((s,i)=>s+(i.saldo||0),0);
+        const facturasAnteriores = _deudaAnteriorFacturas(inv).filter(i=>_saldoNeto(i)>0.5);   // 4.22.5: las anteriores a esta, aunque haya otras más nuevas
+        const deudaAnterior = facturasAnteriores.reduce((s,i)=>s+_saldoNeto(i),0);
         const pagosReales = (inv.pagos||[]).filter(p=>p.method!=='a favor');
         const tienePagosPropios = pagosReales.length > 0;
         const totalPagadoReal = pagosReales.reduce((s,p)=>s+p.monto,0);
@@ -16508,23 +16560,16 @@ function renderInvoiceHTML(inv) {
             if(totalAbonado > 0) {
               html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #166534;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#166534;text-transform:uppercase;letter-spacing:.5px">Pagos anteriores</span><span style="font-size:18px;font-weight:900;color:#166534">-$'+totalAbonado.toFixed(2)+'</span></div>';
             }
-            if((inv.saldo||0) > 0 && !seMuestraDeudaAnterior) {
-              html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #c05000;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#c05000;text-transform:uppercase;letter-spacing:.5px">Saldo pendiente</span><span style="font-size:18px;font-weight:900;color:#c05000">$'+(inv.saldo).toFixed(2)+'</span></div>';
-            }
-          } else if(credito > 0) {
-            const totalAPagar = Math.max(0, inv.total - credito);
-            html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #166534;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#166534;text-transform:uppercase;letter-spacing:.5px">Saldo a favor</span><span style="font-size:18px;font-weight:900;color:#166534">-$'+credito.toFixed(2)+'</span></div>';
-            if(!seMuestraDeudaAnterior) {
-              html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #c05000;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#c05000;text-transform:uppercase;letter-spacing:.5px">Total a pagar</span><span style="font-size:18px;font-weight:900;color:#c05000">$'+totalAPagar.toFixed(2)+'</span></div>';
-            }
-          } else if((inv.saldo||0) > 0 && !seMuestraDeudaAnterior) {
-            html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #c05000;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#c05000;text-transform:uppercase;letter-spacing:.5px">Saldo pendiente</span><span style="font-size:18px;font-weight:900;color:#c05000">$'+(inv.saldo).toFixed(2)+'</span></div>';
+          }
+          if(credito > 0) html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #166534;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#166534;text-transform:uppercase;letter-spacing:.5px">Saldo a favor</span><span style="font-size:18px;font-weight:900;color:#166534">-$'+credito.toFixed(2)+'</span></div>';
+          if((inv.saldo||0) > 0 && !seMuestraDeudaAnterior) {
+            html2 += '<div style="margin-top:8px;padding:8px 12px;border:1.5px solid #c05000;border-radius:4px;display:flex;justify-content:space-between;align-items:center"><span style="font-size:14px;font-weight:700;color:#c05000;text-transform:uppercase;letter-spacing:.5px">'+(credito > 0 ? 'Total a pagar' : 'Saldo pendiente')+'</span><span style="font-size:18px;font-weight:900;color:#c05000">$'+saldoNeto.toFixed(2)+'</span></div>';
           }
           // Deuda de OTRAS facturas pendientes: se suma siempre que exista y esta
           // sea la mas reciente del cliente, sin importar que arriba ya se haya
           // mostrado algo de esta factura.
           if(seMuestraDeudaAnterior) {
-            const totalConAnterior = (inv.saldo||0) + deudaAnterior;
+            const totalConAnterior = saldoNeto + deudaAnterior;
             const refFacturas = facturasAnteriores.map(function(f){
               const fd = (f.date||'').split('-');
               const corta = fd.length===3 ? fd[2]+'/'+fd[1] : f.date;
