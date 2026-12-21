@@ -4668,6 +4668,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.77', f:'21/12/2026', t:[
+    'Reparto: si cobrás más de lo que debe la factura, la diferencia queda como saldo a favor del cliente (antes se perdía). El aviso te dice cuánto queda a favor antes de guardar.',
+  ]},
   {v:'4.22.76', f:'21/12/2026', t:[
     'Saldo a favor: ahora todas las pantallas muestran el mismo número (total − pagos − saldo a favor): la imagen que se manda al cliente, Cobrar, "Cobrar a cliente", Reparto, la tarjeta y el saldo anterior ("Ant:"). El saldo a favor se descuenta solo, primero de la factura más vieja sin pagar.',
     'Al pasar faltantes a otro día ya no pregunta si querés aplicar el saldo a favor: queda para la factura que estás entregando.',
@@ -13301,10 +13304,11 @@ function confirmarCobroReparto(rutaIdx) {
   const _debe = _saldoNeto(inv);
   if(monto <= 0 && !(_favR > 0 && _debe <= 0.5)) { toast('Poné el monto cobrado'); return; }
   if(!_pagoNoEsFavor(inv.clientId, monto, _debe)) return;
-  if(monto > _debe + 0.5 && !confirm(_debe <= 0.5 ? 'Esta factura ya está pagada. ¿Registrar igual un pago de $'+monto.toFixed(0)+'?' : 'El monto ($'+monto.toFixed(0)+') es mayor a lo que debe ($'+_debe.toFixed(0)+'). ¿Guardarlo igual?')) return;
+  if(monto > _debe + 0.5 && !confirm(_debe <= 0.5 ? 'Esta factura ya está pagada. ¿Registrar igual un pago de $'+monto.toFixed(0)+'?\n\nQuedan $'+(monto-_debe).toFixed(0)+' a favor del cliente.' : 'El monto ($'+monto.toFixed(0)+') es mayor a lo que debe ($'+_debe.toFixed(0)+'). ¿Guardarlo igual?\n\nQuedan $'+(monto-_debe).toFixed(0)+' a favor del cliente.')) return;
   if(window._cobRepEnCurso) return; window._cobRepEnCurso = true; setTimeout(function(){ window._cobRepEnCurso = false; }, 1500);
   // Register payment
   if(!inv.pagos) inv.pagos = [];
+  const _pagAntesR = inv.pagos.reduce((s,p)=>s+(+p.monto||0),0);
   const _cobIdR = 'COB-'+Date.now();
   if(_favR > 0) {
     inv.pagos.push({date:localDateStr(), monto:_favR, method:'a favor', cob:_cobIdR});
@@ -13319,13 +13323,19 @@ function confirmarCobroReparto(rutaIdx) {
   const totalPagado = inv.pagos.reduce((s,p)=>s+p.monto,0);
   inv.saldo = Math.max(0, inv.total - totalPagado);
   if(inv.saldo <= 0) inv.status = 'pagada';
+  // 4.22.77: lo cobrado de mas queda a favor del cliente (igual que en Cobrar)
+  const _excR = Math.round((Math.max(0, totalPagado - inv.total) - Math.max(0, _pagAntesR - inv.total)) * 100) / 100;
+  if(_excR > 0) {
+    const _cE = S.clients.find(c=>c.id===inv.clientId);
+    if(_cE) { _cE.credito = (_cE.credito||0) + _excR; try{ _markDirty('clients', _cE.id); }catch(e){} }
+  }
   // Mark as delivered
   repartoRuta[rutaIdx].status = inv.saldo <= 0.5 ? 'cobrado' : 'entregado';
   repartoRuta[rutaIdx].saldo = inv.saldo;
   if(inv.saldo > 0.5) repartoEnt[inv.id] = 1;
   if(repartoModoActivo) _repHoyGuardar();   // 4.22.70 (guarda tambien la config)
   save(['invoices','clients','cobranzas']);
-  toast('Cobro registrado ✓');
+  toast(_excR > 0 ? 'Cobro registrado ✓ · $'+_excR.toFixed(0)+' a favor del cliente' : 'Cobro registrado ✓');
   showPage('reparto');
   swRepartoTab('ruta', document.getElementById('rtab-ruta'));
 }
