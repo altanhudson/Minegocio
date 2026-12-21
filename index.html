@@ -523,7 +523,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -617,7 +617,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -2215,6 +2215,10 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div style="display:flex;gap:8px">
           <button id="cfg-fmt-imagen" onclick="saveCfgFormatoFactura('imagen')" style="flex:1;padding:12px;border-radius:10px;border:2px solid #3483fa;background:#3483fa;color:#fff;font-size:14px;font-weight:700;cursor:pointer">🖼️ Imagen</button>
           <button id="cfg-fmt-texto" onclick="saveCfgFormatoFactura('texto')" style="flex:1;padding:12px;border-radius:10px;border:2px solid var(--border);background:var(--surface);color:var(--text);font-size:14px;font-weight:700;cursor:pointer">📝 Texto</button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--border)">
+          <label for="cfg-msg-pend" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Avisar los pendientes al enviar la factura<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Si pasaste productos a otro día, el mensaje que acompaña la factura le dice al cliente cuáles y para qué fecha.</span></label>
+          <input type="checkbox" class="sw-pill" role="switch" id="cfg-msg-pend" onchange="saveCfgMsgPend()">
         </div>
       </div>
     </div>
@@ -4668,6 +4672,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.78', f:'21/12/2026', t:[
+    'Configuración → Facturas: nuevo interruptor "Avisar los pendientes al enviar la factura". Encendido (como hasta ahora), el mensaje le dice al cliente qué productos quedaron para otro día y la fecha. Apagado, sale solo el mensaje de la ficha del cliente.',
+  ]},
   {v:'4.22.77', f:'21/12/2026', t:[
     'Reparto: si cobrás más de lo que debe la factura, la diferencia queda como saldo a favor del cliente (antes se perdía). El aviso te dice cuánto queda a favor antes de guardar.',
   ]},
@@ -10971,7 +10978,19 @@ function _faltVolverLista() {
   window._faltVolver = 0;
   setTimeout(function(){ if(!_fOvAbierto() && _faltFacturas().length) faltListaAbrir(); }, 350);
 }
+// 4.22.78: S.config.msgPend = { on, ts }. Sin configurar: encendido.
+function _msgPendOn() { const c = (S.config && S.config.msgPend) || {}; return c.on !== false; }
+function saveCfgMsgPend() {
+  const on = !!(document.getElementById('cfg-msg-pend')||{}).checked;
+  S.config = S.config || {};
+  S.config.msgPend = { on: on, ts: Date.now() };
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+  toast(on ? 'El mensaje de la factura avisa los pendientes' : 'El mensaje de la factura ya no menciona los pendientes');
+}
 function cfgFaltAutoCargar() {
+  { const mp = document.getElementById('cfg-msg-pend'); if(mp) mp.checked = _msgPendOn(); }
   const c = _faltAutoCfg();
   const on = document.getElementById('cfg-falt-on'), d = document.getElementById('cfg-falt-dias'), box = document.getElementById('cfg-falt-box');
   if(on) on.checked = c.on;
@@ -16391,7 +16410,7 @@ function _msgPendientesPasados(inv) {
 function _msgFacturaCliente(inv) {
   const cli = (S.clients||[]).find(function(c){ return c.id === inv.clientId; });
   const base = cli && cli.invmsg ? String(cli.invmsg) : '';
-  const pend = _msgPendientesPasados(inv);
+  const pend = _msgPendOn() ? _msgPendientesPasados(inv) : '';
   return [base, pend].filter(Boolean).join('\n\n');
 }
 
