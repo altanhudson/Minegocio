@@ -4672,6 +4672,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.80', f:'22/12/2026', t:[
+    'Nueva factura e Ingresar mercadería: la ✕ del buscador responde al instante. La lista ahora se dibuja de a 60 productos y suma más a medida que bajás; la búsqueda sigue buscando en todos.'
+  ]},
   {v:'4.22.79', f:'22/12/2026', t:[
     'Tienda: en la ventana de variantes, "de a 2" ahora va en un renglón chico debajo de "Unidades", sin cortarse.'
   ]},
@@ -8759,6 +8762,7 @@ function cartAplicarATodos() {
   const qty = parseFloat(document.getElementById('cart-apply-qty').value)||0;
   if(qty<=0) { toast('Ingresá una cantidad'); return; }
   // Aplicar a todos los inputs visibles en nf-prod-list
+  _lpMas('nf-prod-list', true);
   const inputs = document.querySelectorAll('#nf-prod-list input[id^="cqty-"]');
   inputs.forEach(inp => {
     inp.value = qty;
@@ -8770,6 +8774,7 @@ function ncAplicarATodos() {
   const qty = parseFloat(document.getElementById('nc-apply-qty').value)||0;
   if(qty<=0) { toast('Ingresá una cantidad'); return; }
   // Aplicar a todos los inputs visibles en nc-prod-list
+  _lpMas('nc-prod-list', true);
   const inputs = document.querySelectorAll('#nc-prod-list input[data-field="qty"]');
   inputs.forEach(inp => {
     inp.value = qty;
@@ -8788,6 +8793,43 @@ function cartFocusQty(el, esVariante) {
   }
   el.select();
 }
+// 4.22.80: las listas de Facturar e Ingresar mercaderia se dibujan de a 60 y suman al bajar.
+var _LP_TANDA = 60;
+var _lp = {};
+function _lpRender(el, q, prods, fila, pie) {
+  let st = _lp[el.id];
+  // mantiene lo ya dibujado solo si es la misma busqueda y la lista esta desplazada
+  const mismo = st && st.q === q && el.scrollTop > 0;
+  const n = Math.min(prods.length, mismo ? Math.max(st.n, _LP_TANDA) : _LP_TANDA);
+  if(st && st.obs) st.obs.disconnect();
+  const cambio = st && st.q !== q;
+  st = _lp[el.id] = {q: q, n: n, prods: prods, fila: fila, obs: null};
+  el.innerHTML = prods.slice(0, n).map(fila).join('')
+    + (n < prods.length ? '<button type="button" class="lp-mas" onclick="_lpMas(\''+el.id+'\')" style="display:block;width:calc(100% - 32px);margin:12px 16px;height:44px;border-radius:12px;border:1px solid var(--border);background:var(--surface2);color:var(--text2);font-size:14px;font-weight:700;cursor:pointer"></button>' : '')
+    + pie;
+  if(cambio) el.scrollTop = 0;
+  const b = el.querySelector('.lp-mas');
+  if(!b) return;
+  b.textContent = 'Ver más productos (' + (prods.length - n) + ')';
+  if('IntersectionObserver' in window) {
+    st.obs = new IntersectionObserver(function(es) {
+      if(es.some(function(e){ return e.isIntersecting; })) _lpMas(el.id);
+    }, {root: el, rootMargin: '0px 0px 900px 0px'});
+    st.obs.observe(b);
+  }
+}
+function _lpMas(id, todo) {
+  const el = document.getElementById(id), st = _lp[id];
+  const b = el && el.querySelector('.lp-mas');
+  if(!st || !b) return;
+  const desde = st.n, hasta = todo ? st.prods.length : Math.min(st.prods.length, desde + _LP_TANDA);
+  b.insertAdjacentHTML('beforebegin', st.prods.slice(desde, hasta).map(function(p, i){ return st.fila(p, desde + i); }).join(''));
+  st.n = hasta;
+  if(hasta >= st.prods.length) { if(st.obs) st.obs.disconnect(); b.remove(); return; }
+  b.textContent = 'Ver más productos (' + (st.prods.length - hasta) + ')';
+  // si el boton sigue a la vista, el observador vuelve a avisar
+  if(st.obs) { st.obs.unobserve(b); st.obs.observe(b); }
+}
 function cartRenderList(q) {
   const el = document.getElementById('nf-prod-list');
   if(!el) return;
@@ -8799,7 +8841,7 @@ function cartRenderList(q) {
       +'<div style="padding:0 16px 16px"><button onclick="cartNuevoProd()" style="background:var(--surface);border:2px dashed var(--border);border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;color:var(--accent);cursor:pointer;width:100%">+ Producto nuevo</button></div>';
     return;
   }
-  el.innerHTML = prods.map((p,i) => {
+  const fila = (p,i) => {
     const tieneVar = p.variantes && p.variantes.length > 0;
     if (tieneVar) {
       // Producto con variantes: una fila por variante
@@ -8854,10 +8896,10 @@ function cartRenderList(q) {
       +' style="width:90px;height:32px;text-align:center;font-size:14px;border:1px solid var(--border);border-radius:8px;background:var(--surface2);color:var(--text3);font-family:Inter,sans-serif;outline:none;display:'+(hasQty?'block':'none')+'">'
       +'</div>'
       +'</div>';
-  }).join('')
-  + '<div style="padding:14px 16px;text-align:center">'
+  };
+  _lpRender(el, ql, prods, fila, '<div style="padding:14px 16px;text-align:center">'
   + '<button onclick="cartNuevoProd()" style="background:var(--surface);border:2px dashed var(--border);border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;color:var(--accent);cursor:pointer;width:100%">+ Producto nuevo</button>'
-  + '</div>';
+  + '</div>');
 }
 
 function cartNuevoProd() {
@@ -8960,6 +9002,11 @@ function cartQtyChange(input) {
           const eid = el.id.replace('cqty-','');
           const ep = S.products.find(x=>x.id===eid);
           if(ep && (ep.grupoMay||'').toLowerCase().trim()===grupoP) totalG += parseFloat(el.value)||0;
+        });
+        S.invItems.forEach(it => {
+          if(it.variante || document.getElementById('cqty-'+it.prodId)) return;
+          const ep = S.products.find(x=>x.id===it.prodId);
+          if(ep && (ep.grupoMay||'').toLowerCase().trim()===grupoP) totalG += parseFloat(it.qty)||0;
         });
         isW = minG > 0 && totalG >= minG;
       } else {
@@ -9206,7 +9253,7 @@ function ncRenderList(q) {
   let prods = S.products.filter(p=>p.name&&p.name.trim()&&!p.soloFlyer);
   if(ql) prods = prods.filter(p=>p.name.toLowerCase().includes(ql));
   if(!prods.length) { el.innerHTML='<div style="text-align:center;padding:40px;color:var(--text3)">Sin resultados</div><div style="padding:0 16px 16px"><button onclick="ncNuevoProd()" style="background:var(--surface);border:2px dashed var(--border);border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;color:var(--accent2);cursor:pointer;width:100%">+ Producto nuevo</button></div>'; return; }
-  el.innerHTML = prods.map((p,i) => {
+  const fila = (p,i) => {
     const tieneVar = p.variantes && p.variantes.length > 0;
     if (tieneVar) {
       const headerHtml = '<div style="padding:11px 16px 6px;background:var(--surface);'+(i>0?'border-top:1px solid var(--border)':'')+'">'
@@ -9251,10 +9298,10 @@ function ncRenderList(q) {
       +_ncTotInput(p.id, '', item, p)
       +'</div>'
       +'</div>';
-  }).join('')
-  + '<div style="padding:14px 16px;text-align:center">'
+  };
+  _lpRender(el, ql, prods, fila, '<div style="padding:14px 16px;text-align:center">'
   + '<button onclick="ncNuevoProd()" style="background:var(--surface);border:2px dashed var(--border);border-radius:12px;padding:12px 20px;font-size:14px;font-weight:600;color:var(--accent2);cursor:pointer;width:100%">+ Producto nuevo</button>'
-  + '</div>';
+  + '</div>');
 }
 
 function ncQtyChangeVar(input) {
