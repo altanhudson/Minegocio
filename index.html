@@ -4672,6 +4672,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.79', f:'22/12/2026', t:[
+    'Tienda: en la ventana de variantes, "de a 2" ahora va en un renglón chico debajo de "Unidades", sin cortarse.'
+  ]},
   {v:'4.22.78', f:'21/12/2026', t:[
     'Configuración → Facturas: nuevo interruptor "Avisar los pendientes al enviar la factura". Encendido (como hasta ahora), el mensaje le dice al cliente qué productos quedaron para otro día y la fecha. Apagado, sale solo el mensaje de la ficha del cliente.',
   ]},
@@ -18859,11 +18862,11 @@ function _tnVarFilaHtml(p, v) {
   if(bq > 1) {
     const nB = Math.floor((qty + 1e-9) / bq);
     const nU = Math.round((qty - nB*bq)*100)/100;
-    const cont = function(lbl, n, fMenos, fMas){
+    const cont = function(lbl, n, fMenos, fMas, nota){
       const on = n > 0;
       const b2 = function(txt, fn, act){ return '<button onclick="'+fn+'(\''+prodId+'\',\''+vEsc+'\')" aria-label="'+(txt==='+'?'Sumar ':'Restar ')+lbl+'" style="width:40px;height:40px;border-radius:10px;font-size:22px;font-weight:800;cursor:pointer;line-height:1;'+(act?'background:#3483fa;color:#fff;border:none':'background:#fff;color:'+(on?'#3483fa':'#b8bfcc')+';border:1.5px solid '+(on?'#9cc2f7':'#e3e7ee'))+'">'+txt+'</button>'; };
       return '<div style="display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 10px;border-radius:12px;background:'+(on?'#d6e6ff':'#f1f3f6')+';border:1.5px solid '+(on?'#9cc2f7':'#e3e7ee')+'">'
-        + '<div style="flex:1;min-width:0;text-align:right;font-size:17px;font-weight:800;color:'+(on?'#1a4fa0':'#1f2937')+';line-height:1.15">'+lbl+'</div>'
+        + '<div style="flex:1;min-width:0;text-align:right;font-size:17px;font-weight:800;color:'+(on?'#1a4fa0':'#1f2937')+';line-height:1.15">'+lbl+(nota ? '<div style="font-size:12.5px;font-weight:600;color:#6b7280;margin-top:1px">'+nota+'</div>' : '')+'</div>'
         + b2('−', fMenos, false)
         + '<span style="font-weight:800;font-size:17px;min-width:22px;text-align:center;color:'+(on?'#1a4fa0':'#b8bfcc')+'">'+(on ? _qtyHtml(n) : '0')+'</span>'
         + b2('+', fMas, true)
@@ -18871,7 +18874,7 @@ function _tnVarFilaHtml(p, v) {
     };
     return '<div style="padding:10px 10px;margin-bottom:6px;border-radius:12px;border:1.5px solid '+(sel?'#3483fa':'#e3e7ee')+';background:'+(sel?'#eaf2ff':'#fff')+'">'
       + '<div style="font-size:15px;font-weight:'+(sel?'800':'600')+';color:'+(sel?'#1a4fa0':'#1a1a2e')+';word-break:break-word">'+_tnEsc(v)+(sel ? ' <span style="font-size:12.5px;font-weight:700;color:#3483fa">· '+_qtyHtml(qty)+' u. en total</span>' : '')+'</div>'
-      + cont(st < 1 ? 'Unidades (de a ½)' : (st > 1 ? 'Unidades (de a '+st+')' : 'Unidades'), nU, 'tiendaDecUnidVariante', 'tiendaAddVariante')
+      + cont('Unidades', nU, 'tiendaDecUnidVariante', 'tiendaAddVariante', st < 1 ? 'de a ½' : (st > 1 ? 'de a '+st : ''))
       + cont('📦 Bultos x'+bq, nB, 'tiendaDecBultoVariante', 'tiendaAddBultoVariante')
       + '</div>';
   }
