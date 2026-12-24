@@ -4672,6 +4672,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.81', f:'24/12/2026', t:[
+    'Compras: lo que cargás como Ítem rápido ahora queda en tu lista de productos, con su stock, para poder facturarlo. Podés poner el precio de venta ahí mismo.',
+    'Compras: al editar una compra ya no se pierden los ítems rápidos.'
+  ]},
   {v:'4.22.80', f:'22/12/2026', t:[
     'Nueva factura e Ingresar mercadería: la ✕ del buscador responde al instante. La lista ahora se dibuja de a 60 productos y suma más a medida que bajás; la búsqueda sigue buscando en todos.'
   ]},
@@ -7101,7 +7105,7 @@ function saveProd() {
       // Limpiar entradas de ncItems que no corresponden a productos reales
       Object.keys(ncItems).forEach(key => {
         const pid = key.split('|||')[0];
-        if(!S.products.find(p=>p.id===pid)) delete ncItems[key];
+        if(key.indexOf('LIBRE-')!==0 && !S.products.find(p=>p.id===pid)) delete ncItems[key];
       });
       ncRenderList(document.getElementById('nc-search')?document.getElementById('nc-search').value:'');
     }
@@ -9443,6 +9447,8 @@ function ncItemRapido() {
     + '<input id="ncir-qty" type="number" placeholder="Cantidad" min="0" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--surface);color:var(--text);text-align:center">'
     + '<input id="ncir-cost" type="number" placeholder="$Costo" min="0" style="flex:1;padding:10px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--surface);color:var(--text);text-align:center">'
     + '</div>'
+    + '<input id="ncir-venta" type="number" inputmode="decimal" placeholder="$ Precio de venta (opcional)" min="0" style="width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--border);border-radius:10px;font-size:15px;background:var(--surface);color:var(--text);text-align:center;margin-bottom:6px">'
+    + '<div style="font-size:12px;color:var(--text3);margin-bottom:12px">Al guardar la compra, el producto nuevo queda en tu lista para facturar (no se muestra en la tienda).</div>'
     + '<button onclick="ncirAgregar()" style="width:100%;background:var(--accent2);color:#fff;border:none;border-radius:10px;padding:12px;font-size:15px;font-weight:700;cursor:pointer;margin-bottom:8px">+ Agregar a la compra</button>'
     + '<button onclick="document.getElementById(\'nc-item-rapido-overlay\').style.display=\'none\'" style="width:100%;background:none;border:1px solid var(--border);border-radius:10px;padding:10px;font-size:14px;color:var(--text2);cursor:pointer">Cancelar</button>'
     + '</div>';
@@ -9481,7 +9487,10 @@ function ncirAgregar() {
   const prodId = window._ncirProdId || null;
   const key = prodId ? prodId : ('LIBRE-'+Date.now());
   ncItems[key] = {qty, cost, nombre};
+  if(!prodId) ncItems[key].venta = parseFloat((document.getElementById('ncir-venta')||{}).value)||0;
   ncUpdateFooter();
+  // si se esta viendo la lista de agregados (editando), mostrarlo
+  if(window.ncEditId) ncVolverAEditar(true);
   document.getElementById('nc-item-rapido-overlay').style.display='none';
   toast('✓ '+nombre+' agregado');
 }
@@ -9497,6 +9506,13 @@ function ncVolverAEditar(fromOpen) {
       const pid = parts[0];
       const variante = parts[1] || '';
       const p = S.products.find(x=>x.id===pid);
+      if(!p && key.indexOf('LIBRE-')===0) {
+        const li = ncItems[key];
+        return '<div style="display:flex;align-items:center;padding:11px 16px;background:#fff8e6;'+(i>0?'border-top:1px solid var(--border)':'')+'">'
+          +'<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14px">'+String(li.nombre||'').replace(/</g,'&lt;')+'</div>'
+          +'<div style="font-size:13px;color:var(--text3);margin-top:2px">Ítem rápido · '+li.qty+' uds · $'+(li.cost||0)+' c/u</div></div>'
+          +'<button onclick="ncRemItem(\''+key+'\')" style="background:none;border:none;color:var(--accent3);font-size:18px;cursor:pointer;padding:4px">✕</button></div>';
+      }
       if(!p) return '';
       const item = ncItems[key];
       const nombre = variante ? p.name+' ('+variante+')' : p.name;
@@ -9539,7 +9555,7 @@ function ncVerResumen() {
     + items.map(([pid,item]) => {
       const p = S.products.find(x=>x.id===pid);
       return '<div class="inv-item-box" style="display:flex;align-items:center;gap:12px">'
-        +'<div style="flex:1"><div style="font-weight:600;font-size:14px">'+(p?p.name:pid)+'</div>'
+        +'<div style="flex:1"><div style="font-weight:600;font-size:14px">'+(p?p.name:String(item.nombre||pid).replace(/</g,'&lt;'))+'</div>'
         +'<div style="font-size:14px;color:var(--text3)">'+item.qty+' uds · $'+(item.cost||0)+' c/u</div></div>'
         +'<div style="font-family:Inter,sans-serif;font-weight:700;color:var(--accent2)">$'+(item.qty*(item.cost||0)).toFixed(0)+'</div>'
         +'</div>';
@@ -9576,6 +9592,20 @@ function ncProvSelect(id, name) {
   // todavía no se cargaron: los que ya tienen cantidad conservan lo que se escribió.
   try { ncRenderList(document.getElementById('nc-search') ? document.getElementById('nc-search').value : ''); } catch(e) {}
 }
+// 4.22.81: producto creado desde un item rapido de compra (no se muestra en la tienda)
+function _prodDesdeItem(nombre, costo, venta) {
+  const pr = {
+    id: 'PROD-'+String(S.nProd++).padStart(3,'0')+'-'+Date.now().toString(36).slice(-4).toUpperCase(),
+    name: nombre, emoji:'📦', category:'', price: venta||0, wholesalePrice:0, wholesaleQty:0, bultoQty:0,
+    cost: costo||0, stock:0, minStock:0, desc:'', visible:false, mostrarStock:false, ocultarStock:false,
+    visibleSince:null, oferta:false, ofertaDesde:null, soloFlyer:false, enFlyer:false, sinStockManual:false,
+    marca:'', fracMin:1, mitad:false, barcode:null, grupoMay:'', variantes:[], sinStockVariantes:{},
+    suppliers:[], image:null, sku:'P'+Date.now()+S.nProd, createdAt:Date.now(), fueraDesde:null, volvioDesde:null, nuncaEnTienda:true
+  };
+  S.products.push(pr);
+  try{ _markDirty('products', pr.id); }catch(e){}
+  return pr;
+}
 let _savingComp = false;
 async function ncSaveComp() {
   if(_savingComp) { toast('Guardando...'); return; }
@@ -9591,9 +9621,19 @@ async function ncSaveComp() {
   if(!provId) { toast('Falta seleccionar el proveedor'); return; }
   const prov = S.proveedores.find(p=>p.id===provId);
   const isDraft = document.getElementById('nc-draft').checked;
+  let _nuevos = 0;
   const compItems = items.map(([key,item])=>{
     if(key.startsWith('LIBRE-')) {
-      return {prodId:null, name:item.nombre||'Ítem libre', qty:item.qty, cost:item.cost||0};
+      const nom = String(item.nombre||'').trim();
+      const libre = {prodId:null, name:nom||'Ítem libre', qty:item.qty, cost:item.cost||0};
+      // en borrador queda como item libre; al guardar la compra se crea (o se vincula) el producto
+      if(isDraft || !nom) return libre;
+      const norm = t => String(t||'').trim().toLowerCase().replace(/\s+/g,' ');
+      let pr = S.products.find(x=>norm(x.name)===norm(nom));
+      if(pr && (pr.variantes||[]).length) return libre;
+      if(!pr) { pr = _prodDesdeItem(nom, item.cost||0, item.venta||0); _nuevos++; }
+      libre.prodId = pr.id;
+      return libre;
     }
     const parts = key.split('|||');
     const pid = parts[0];
@@ -9667,8 +9707,8 @@ async function ncSaveComp() {
   try{renderStockMovimientos('');}catch(e){}
   try{updDash();}catch(e){}
   showPage('compras');
-  toast('Compra guardada ✓');
-  save(['compras','products','nComp']);
+  toast(_nuevos ? 'Compra guardada ✓ · '+_nuevos+(_nuevos===1?' producto nuevo en tu lista':' productos nuevos en tu lista') : 'Compra guardada ✓');
+  save(['compras','products','nComp','nProd']);
   try{ _subirFacturaSiHay(window._facturaFotoNC, provId, compId, 'nc'); }catch(e){}
   // 4.22.58: guardar una compra (nueva o editada) NUNCA borra la nota del proveedor.
   // Una nota solo se borra con el botón Borrar o con la casilla del resumen de la lista de compras.
@@ -12431,10 +12471,13 @@ function openComp(id) {
       previewEl.innerHTML = '<img src="'+c.facturaUrl+'" style="width:100%;border-radius:8px;margin-top:6px" onclick="window.open(\''+c.facturaUrl+'\',\'_blank\')">'
         + '<div style="font-size:11px;color:var(--text3);text-align:center;margin-top:2px">Tocá la foto para verla más grande</div>';
     }
-    c.items.forEach(item => {
+    c.items.forEach((item, n) => {
       if(item.prodId) {
         const key = item.variante ? item.prodId+'|||'+item.variante : item.prodId;
         ncItems[key] = { qty: item.qty||0, cost: item.cost||0 };
+      } else {
+        // 4.22.81: los items rapidos tambien se cargan (antes se perdian al guardar)
+        ncItems['LIBRE-'+n+'-'+Date.now()] = { qty: item.qty||0, cost: item.cost||0, nombre: item.name||'Ítem libre' };
       }
     });
   }
