@@ -16,6 +16,7 @@ const num = { type: 'number' };
 const obj = (p) => ({ type: 'object', properties: p, required: Object.keys(p), additionalProperties: false });
 const ESQUEMA = obj({
   proveedorFactura: txt,
+  cuit: txt,
   total: num,
   ajustesPie: num,
   items: { type: 'array', items: obj({
@@ -33,9 +34,10 @@ Reglas:
 - "subtotal": lo que se paga por ese renglón, ya con sus descuentos, en pesos (número, sin separador de miles).
 - "cantidadFactura": la cantidad impresa. "unidadesPorBulto": si el renglón es por bulto, cuántas trae; si no, 1.
 - "unidades": las unidades que entran al stock según cómo está cargado el producto en el catálogo. Si el catálogo vende la unidad suelta y la factura trae bultos, es cantidad x unidades por bulto. Si el producto del catálogo ya es el display o pack (ejemplo "x12u" en el nombre), NO multipliques. Un "(24)" en el nombre suele ser información del bulto y no significa que haya que multiplicar. Usá el último costo del catálogo para decidir: subtotal / unidades tiene que parecerse.
+- "proveedorFactura": el nombre o marca del comercio que EMITE la factura (membrete), no el del cliente ni el del talonario impreso; "" si no figura. "cuit": el CUIT del emisor, solo números; "" si no figura.
 - "total": el total impreso de la factura.
 - "ajustesPie": descuentos (negativo) o impuestos y percepciones (positivo) que figuran al pie y NO están incluidos en los subtotales. Si el total ya es la suma de los subtotales, 0.
-- "productoId": el id del producto del catálogo que corresponde, aunque el nombre sea distinto (mirá marca, tipo, sabor y tamaño). Los marcados con * ya se compraron a este proveedor. Si no hay uno que corresponda, "". No fuerces un parecido.
+- "productoId": el id del producto del catálogo que corresponde, aunque el nombre sea distinto. Los tickets abrevian, cortan palabras, cambian el orden y usan sinónimos ("SNACK PAPAS RONDA CEBOLLA CIB" es "Papas fritas Ronda Cibulette"; "HARINA DE MAIZ" es polenta). Buscá por marca, tipo, sabor y tamaño, y usá el costo como prueba: si coinciden la marca y el tipo y el costo por unidad es igual o muy parecido, asignalo. Si hay un candidato razonable pero no estás convencido, asignalo igual con "seguro": false y explicá la duda. Dejá "" solo si no hay ninguno razonable. Los marcados con * ya se compraron a este proveedor.
 - "variante": si ese producto tiene variantes, una de ellas escrita igual que en el catálogo; si la factura no permite saber cuál, "".
 - "seguro": false si dudás del producto, del sabor, del tamaño, de las unidades o de algún número. En "duda" explicá en pocas palabras qué revisar; si no hay duda, "".
 - Si algo no se lee, poné 0 o "" y decilo en "duda". No lo supongas.`;
@@ -88,7 +90,7 @@ exports.leerFactura = onCall(
       messages: [{ role: 'user', content: [
         { type: 'text', text: 'Catálogo (id | nombre | variantes | último costo):\n' + catalogo },
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: foto } },
-        { type: 'text', text: 'Proveedor elegido: ' + proveedor + '. Leé la factura de la foto.' }
+        { type: 'text', text: (proveedor ? 'Proveedor elegido: ' + proveedor + '. ' : '') + 'Leé la factura de la foto.' }
       ] }]
     });
     const j = await r.json().catch(() => ({}));
