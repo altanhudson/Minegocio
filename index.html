@@ -534,7 +534,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto','venc'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -628,7 +628,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto','venc'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -737,6 +737,7 @@
         }
       } catch(e) { console.warn('Tienda: stock en vivo no disponible', e); }
     }
+    try { _vencBloquear(r.products); } catch(e) {}   // 4.22.85
     return r;
   };
   // 4.22.61: la tienda guarda el pedido y descuenta el stock EN EL MISMO MOMENTO (transaccion).
@@ -1498,6 +1499,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       </div>
     </div>
     <div id="falt-aviso-ini" style="display:none"></div>
+    <div id="venc-aviso-ini" style="display:none"></div>
     <div id="margen-aviso-ini" style="display:none"></div>
     <div class="pc-kpis" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px">
       <div class="card" style="padding:14px;text-align:center">
@@ -2175,6 +2177,20 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       </div>
     </div>
     <div class="card" style="margin-bottom:12px">
+      <div class="card-header"><span class="card-title">📅 Vencimientos</span></div>
+      <div style="padding:14px 16px">
+        <div style="display:flex;align-items:center;gap:12px">
+          <label for="cfg-vc-on" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Avisar en Inicio<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Productos con stock y fecha cargada en su ficha. Los ya vencidos se avisan siempre.</span></label>
+          <input type="checkbox" class="sw-pill" role="switch" id="cfg-vc-on" onchange="saveCfgVenc()">
+        </div>
+        <div id="cfg-vc-box" style="display:none;align-items:center;gap:10px;margin-top:14px;font-size:14px;font-weight:600">
+          <label for="cfg-vc-dias" style="flex:1;line-height:1.35">Avisar cuando falten</label>
+          <input type="number" id="cfg-vc-dias" inputmode="numeric" min="1" max="365" step="1" value="30" onfocus="this.select()" onchange="saveCfgVenc()" style="width:76px;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text);text-align:center">
+          <span>días</span>
+        </div>
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
       <div class="card-header"><span class="card-title">📥 Importar productos</span></div>
       <div style="padding:14px 16px">
         <div style="font-size:14px;color:var(--text3);margin-bottom:12px;line-height:1.5">Cargá muchos productos de una vez desde una planilla (Excel o CSV). Los que ya existen se pueden actualizar. Antes de importar ves una vista previa, y después podés deshacer.</div>
@@ -2516,6 +2532,9 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div class="form-group"><label class="fl">Stock actual <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-stock" placeholder="0" min="0" inputmode="numeric"></div>
         <div class="form-group"><label class="fl">Stock minimo <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-minst" placeholder="5" min="0" inputmode="numeric"></div>
       </div>
+      <div class="form-group"><label class="fl" for="p-venc">Vencimiento <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label>
+        <div style="display:flex;gap:8px"><input type="date" id="p-venc" onchange="_vencFichaVer()" oninput="_vencFichaVer()" style="flex:1;min-width:0"><button type="button" id="p-venc-x" aria-label="Borrar vencimiento" onclick="document.getElementById('p-venc').value='';_vencFichaVer()" style="display:none;width:46px;border:1px solid var(--border);background:var(--surface2);border-radius:var(--rs);font-size:17px;color:var(--text3);cursor:pointer">✕</button></div>
+        <div id="p-venc-ayuda" style="font-size:12.5px;color:var(--text3);margin-top:5px;line-height:1.4"></div></div>
       <div class="form-group"><label class="fl">Descripcion <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><textarea id="p-desc" placeholder="Descripcion para la tienda..."></textarea></div>
       <div class="form-group">
         <label class="fl">Proveedores donde se compra <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label>
@@ -2524,7 +2543,8 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
       </div>
       <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-vis" checked style="width:20px;height:20px"><span style="font-size:14px">Visible en tienda online</span></label></div>
       <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-mostrarstock" style="width:20px;height:20px"><span style="font-size:14px">🔢 Mostrar stock en la tienda <span id="p-mostrarstock-ayuda" style="color:var(--text3);font-size:12px">(menos de 10: "¡Últimas N!"; no aplica a productos con variantes)</span></span></label></div>
-      <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-oferta" style="width:20px;height:20px"><span style="font-size:14px">🔥 En oferta</span><span id="p-oferta-hint" style="display:none;font-size:12px;color:#dc2626;font-weight:700">· está SIN STOCK, no se puede</span></label></div>
+      <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-oferta" onchange="_vencFichaOferta(this)" style="width:20px;height:20px"><span style="font-size:14px">🔥 En oferta</span><span id="p-oferta-hint" style="display:none;font-size:12px;color:#dc2626;font-weight:700">· está SIN STOCK, no se puede</span></label></div>
+      <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-vencver" style="width:20px;height:20px"><span style="font-size:14px">📅 Mostrar vencimiento en la tienda <span id="p-vencver-hint" style="color:var(--text3);font-size:12px">(primero cargá la fecha)</span></span></label></div>
       <div class="form-group"><label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="p-soloflyer" style="width:20px;height:20px"><span style="font-size:14px">📢 Solo flyer (no aparece al facturar)</span></label></div>
     </div>
     <div class="modal-footer">
@@ -3791,6 +3811,7 @@ function _armarCatalogo() {
     if(o.sinStockVariantes) { const _sv = _varSinStockLimpio(p, o.sinStockVariantes); if(Object.keys(_sv).length) o.sinStockVariantes = _sv; else delete o.sinStockVariantes; }
     if(p.priceHistory && p.priceHistory.length) o.priceHistory = [p.priceHistory[p.priceHistory.length - 1]];
     o.visible = true;
+    _vencAlCatalogo(o, p);   // 4.22.85
     // 4.16.0: stock visible en la tienda solo en los productos que se eligieron (sin variantes)
     if(_tnMuestraStock(p)) {
       o.stockVis = Math.max(0, Math.floor(Number(p.stock) || 0));
@@ -3835,6 +3856,7 @@ function _relParaCatalogo() {
       if(it.agotado || rest <= 0) { o.sinStockManual = true; o.relAgotado = true; }
       else o.relRest = rest;
     }
+    _vencAlCatalogo(o, p);   // 4.22.85
     if(o.price > 0) prods.push(o);
   });
   if(!prods.length) return null;
@@ -4716,6 +4738,12 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.85', f:'28/12/2026', t:[
+    'Ficha del producto: fecha de vencimiento (opcional) y la opción de mostrarla en la tienda. Si la prendés, el cliente la ve en el producto y en su pedido.',
+    'Inicio: aviso de productos por vencer. Desde ahí los ponés en oferta con la fecha visible, y cuando se termina el stock la oferta se saca sola y vuelve el precio normal. Los días de aviso se cambian en Configuración → Productos.',
+    'Si la fecha ya pasó y todavía queda stock, la tienda no deja pedir el producto y te avisa en Inicio. Cuando se termina el stock, la fecha se borra sola.',
+    'Al comprar un producto que todavía tiene unidades con fecha, la app te pregunta si la fecha sigue valiendo.',
+  ]},
   {v:'4.22.84', f:'27/12/2026', t:[
     'Configuración → Productos: cuánto se gasta en leer facturas con foto (este mes, promedio por factura y mes anterior), con un aviso opcional si pasás un monto. Solo para los dueños.',
   ]},
@@ -5360,6 +5388,7 @@ function showPage(p) {
     try{ cfgFactCargar(); }catch(e){}
     try{ cfgFaltAutoCargar(); }catch(e){}
     try{ cfgMargenCargar(); }catch(e){}
+    try{ cfgVencCargar(); }catch(e){}
     try{ cfgIaGastoCargar(); }catch(e){}
     try{ cfgCompPagoCargar(); }catch(e){}
     try{
@@ -6996,6 +7025,10 @@ function openProd(id) {
     resetPhoto('');
   }
   prodMitadVis();
+  { const _pv = id ? (S.products.find(x=>x.id===id)||{}) : {};   // 4.22.85
+    document.getElementById('p-venc').value = _pv.venc || '';
+    document.getElementById('p-vencver').checked = !!(_pv.venc && _pv.vencVer);
+    _vencFichaVer(); }
   document.getElementById('mprod').classList.add('open');
 }
 // 4.22.31: la casilla de ½ solo aparece en productos de la categoría especial (si está activa)
@@ -7086,6 +7119,7 @@ function saveProd() {
     // 4.22.57: "VOLVIÓ" en la tienda
     fueraDesde: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).fueraDesde || null) : null,
     volvioDesde: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).volvioDesde || null) : null,
+    ..._vencDeFicha(S.editId ? S.products.find(p=>p.id===S.editId) : null),   // 4.22.85
     margenOk: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).margenOk || null) : null,   // 4.22.83
     nuncaEnTienda: S.editId ? ((S.products.find(p=>p.id===S.editId)||{}).nuncaEnTienda || null) : (document.getElementById('p-vis').checked ? null : true)
   };
@@ -7986,6 +8020,7 @@ function _ofeQuitar(p) {
   const m = +p.ofertaMayNormal || 0;
   if(m > 0 && (+p.wholesalePrice || 0) < m) { p.wholesalePrice = m; snap.rw = true; }
   p.ofertaPrecioNormal = null; p.ofertaMayNormal = null;
+  snap.vo = !!p.vencOfe; if(p.vencOfe) p.vencOfe = false;   // 4.22.85
   snap.restauro = snap.rp || snap.rw;
   return snap;
 }
@@ -8046,6 +8081,7 @@ function _ofeDeshacer() {
     p.oferta = true; if(sn.desde) p.ofertaDesde = sn.desde;
     p.price = sn.price; p.wholesalePrice = sn.wp; p.priceHistory = sn.hist.slice();
     p.ofertaPrecioNormal = sn.n; p.ofertaMayNormal = sn.m;
+    if(sn.vo && p.venc) p.vencOfe = true;   // 4.22.85
     try{ _markDirty('products', p.id); }catch(e){}
     n++;
   });
@@ -8067,7 +8103,7 @@ function togOferta(id) {
   if(!p) return;
   if(!p.oferta && p.sinStockManual) { toast('Está SIN STOCK: primero sacale el SIN STOCK para ponerlo en oferta'); return; }   // 4.22.3
   let _snap = null;   // 4.22.11
-  if(!p.oferta) _ofeActivar(p);
+  if(!p.oferta) { _ofeActivar(p); _vencPreguntarVer(p); }
   else _snap = _ofeQuitar(p);
   try{ _markDirty('products', p.id); }catch(e){}
   save(['products']);
@@ -10207,6 +10243,10 @@ async function ncSaveComp() {
     });
   }
 
+  // 4.22.85: ¿alguno todavía tiene unidades con fecha de vencimiento? (solo si la compra recién ahora suma stock)
+  const _yaEstaba = window.ncEditId ? S.compras.find(x=>x.id===window.ncEditId) : null;
+  const _vencPreg = (!isDraft && !(_yaEstaba && !_yaEstaba.draft)) ? _vencAntesCompra(compItems) : [];
+
   // Guardar compra — usar ncEditId dedicado
   if(window.ncEditId) {
     const i = S.compras.findIndex(x=>x.id===window.ncEditId);
@@ -10235,6 +10275,7 @@ async function ncSaveComp() {
   toast(_nuevos ? 'Compra guardada ✓ · '+_nuevos+(_nuevos===1?' producto nuevo en tu lista':' productos nuevos en tu lista') : 'Compra guardada ✓');
   save(['compras','products','nComp','nProd']);
   try{ _subirFacturaSiHay(window._facturaFotoNC, provId, compId, 'nc'); }catch(e){}
+  try{ _vencPreguntar(_vencPreg); }catch(e){}
   // 4.22.58: guardar una compra (nueva o editada) NUNCA borra la nota del proveedor.
   // Una nota solo se borra con el botón Borrar o con la casilla del resumen de la lista de compras.
 }
@@ -11627,6 +11668,265 @@ function saveCfgFaltAuto() {
   toast(on ? '⏳ Los faltantes se descartan solos a los '+d+' días' : 'Descarte automático de faltantes apagado');
 }
 // ===== FIN FALTANTES =====
+// ===== 4.22.85: fecha de vencimiento =====
+// Producto: venc 'AAAA-MM-DD' (la mas proxima), vencVer (se muestra en la tienda), vencStk (tuvo stock con esa fecha),
+// vencPrev {v,ver} (se borro sola al terminarse el stock: vuelve si un pedido se cancela, no si entra una compra).
+// S.config.venc = { on, dias, ts }. Sin configurar: encendido, 30 dias.
+function _vencCfg() {
+  const c = (S.config && S.config.venc) || {}, d = Math.round(Number(c.dias));
+  return { on: c.on !== false, dias: (d >= 1 && d <= 365) ? d : 30 };
+}
+function _vencOk(f) { return /^\d{4}-\d{2}-\d{2}$/.test(String(f || '')); }
+function _vencF(f) { return String(f).split('-').reverse().join('/'); }
+function _vencDias(f) { return _faltDias(localDateStr(), f); }
+function _vencPaso(f) { return _vencOk(f) && f < localDateStr(); }
+// --- Tienda ---
+// vtope viaja siempre (para no vender algo vencido aunque la app no se abra); la fecha a la vista, solo si se eligio.
+function _vencAlCatalogo(o, p) {
+  if(!_vencOk(p.venc)) return;
+  o.vtope = p.venc;
+  if(p.vencVer) { o.venc = p.venc; o.vencVer = true; }
+}
+function _vencBloquear(prods) {
+  (prods || []).forEach(function(p){ if(p && _vencPaso(p.vtope || p.venc)) { p.sinStockManual = true; p.agotado = true; } });
+}
+function _vencTiendaHtml(p, banda) {
+  return (p && p.vencVer && _vencOk(p.venc) && !_vencPaso(p.venc)) ? '<div class="' + (banda ? 'tn-venb">📅 Vence el ' : 'tn-ven">📅 Vence ') + _vencF(p.venc) + '</div>' : '';
+}
+// --- Ficha ---
+function _vencFichaVer() {
+  const v = document.getElementById('p-venc').value, ver = document.getElementById('p-vencver'), ok = _vencOk(v);
+  document.getElementById('p-venc-x').style.display = ok ? '' : 'none';
+  ver.disabled = !ok; if(!ok) ver.checked = false;
+  document.getElementById('p-vencver-hint').style.display = ok ? 'none' : '';
+  const a = document.getElementById('p-venc-ayuda');
+  a.style.color = ok && _vencPaso(v) ? '#b91c1c' : 'var(--text3)';
+  a.textContent = !ok ? 'Si hay unidades con distintas fechas, poné la más próxima.'
+    : _vencPaso(v) ? 'Esa fecha ya pasó: mientras quede stock, no se va a poder pedir en la tienda.'
+    : 'Se borra sola cuando se termina el stock.';
+}
+function _vencFichaOferta(cb) {
+  const v = document.getElementById('p-venc').value, ver = document.getElementById('p-vencver');
+  if(cb.checked && _vencOk(v) && !_vencPaso(v) && !ver.checked && confirm('Vence el ' + _vencF(v) + '. ¿Mostrar la fecha en la tienda?')) ver.checked = true;
+}
+function _vencDeFicha(ant) {
+  const v = document.getElementById('p-venc').value, a = ant || {};
+  if(!_vencOk(v)) return { venc: null, vencVer: false, vencStk: false, vencOfe: false, vencPrev: a.venc ? null : (a.vencPrev || null) };
+  return { venc: v, vencVer: document.getElementById('p-vencver').checked, vencStk: a.venc === v ? !!a.vencStk : false, vencOfe: !!(a.vencOfe && document.getElementById('p-oferta').checked), vencPrev: null };
+}
+function _vencPreguntarVer(p) {
+  if(_vencOk(p.venc) && !_vencPaso(p.venc) && !p.vencVer && confirm(p.name + ' vence el ' + _vencF(p.venc) + '. ¿Mostrar la fecha en la tienda?')) p.vencVer = true;
+}
+// --- Borrado automatico ---
+// Si la oferta se puso desde "Por vencer" (vencOfe), al irse la fecha tambien se va la oferta y vuelve el precio normal.
+function _vencBorrar(p, recordar) {
+  p.vencPrev = recordar && _vencOk(p.venc) ? { v: p.venc, ver: !!p.vencVer } : null;
+  if(p.vencOfe && p.oferta) {
+    const sn = _ofeQuitar(p);
+    if(p.vencPrev) p.vencPrev.ofe = { price: +sn.price || 0, wp: +sn.wp || 0, np: +p.price || 0, nw: +p.wholesalePrice || 0, desde: sn.desde || null };
+  }
+  p.vencOfe = false;
+  p.venc = null; p.vencVer = false; p.vencStk = false;
+}
+// Volvieron las unidades (pedido cancelado): vuelve la oferta, salvo que mientras tanto se haya cambiado el precio
+function _vencVolverOferta(p, o) {
+  if(!o || p.oferta || p.sinStockManual || (+p.price || 0) !== o.np || (+p.wholesalePrice || 0) !== o.nw) return;
+  const antes = Object.assign({}, p);
+  p.oferta = true; p.ofertaDesde = o.desde || new Date().toISOString(); p.wholesalePrice = o.wp;
+  _ofeAlGuardar(p, antes, o.price);
+  if(o.price !== o.np) { p.priceHistory = _precioHist(p.priceHistory, p.price, o.price); p.price = o.price; }
+  p.vencOfe = true;
+}
+// Solo con los datos ya sincronizados: con facturas o compras a medio bajar, el stock puede dar mal.
+function _vencRevisar() {
+  if(window._esTienda || _ES_TIENDA_URL || !window._datosFirebaseOk) return;
+  if(window.ejHay && ejHay()) return;
+  if(window.subBloqueado && window.subBloqueado()) return;
+  const L = (S.products || []).filter(function(p){ return p && (p.venc || p.vencPrev); });
+  if(!L.length) return;
+  const stk = function(p){ return Number(p.stock) || 0; };
+  if(L.some(function(p){ return stk(p) > 0 ? !!p.vencPrev : !!p.venc && (p.vencStk || _vencPaso(p.venc)); })) { try{ recalcAllStocks(); }catch(e){ return; } }
+  const borr = [], vuel = []; let n = 0, ofe = 0;
+  L.forEach(function(p){
+    const c = stk(p) > 0;
+    if(p.venc) {
+      if(c) { if(p.vencStk) return; p.vencStk = true; }
+      else if(p.vencStk || _vencPaso(p.venc)) { borr.push(p); if(p.vencOfe && p.oferta) ofe++; _vencBorrar(p, !_vencPaso(p.venc)); }
+      else return;
+    } else if(!_vencOk(p.vencPrev.v) || _vencPaso(p.vencPrev.v)) p.vencPrev = null;
+    else if(c) { p.venc = p.vencPrev.v; p.vencVer = !!p.vencPrev.ver; p.vencStk = true; _vencVolverOferta(p, p.vencPrev.ofe); p.vencPrev = null; vuel.push(p); }
+    else return;
+    n++;
+    try{ _markDirty('products', p.id); }catch(e){}
+  });
+  if(!n) return;
+  try{ save(['products'], true); }catch(e){}
+  if(borr.length) toast('📅 ' + (borr.length === 1 ? borr[0].name + ': sin stock, se borró el vencimiento' : 'Sin stock: se borró el vencimiento de ' + borr.length + ' productos') + (ofe ? (borr.length === 1 ? ' y salió de oferta' : ' (' + ofe + ' salieron de oferta)') : ''));
+  else if(vuel.length) toast('📅 ' + (vuel.length === 1 ? vuel[0].name + ': volvió el vencimiento ' + _vencF(vuel[0].venc) : 'Volvió el vencimiento de ' + vuel.length + ' productos'));
+}
+// --- Compras --- (se llama ANTES de sumar la compra al stock)
+function _vencAntesCompra(items) {
+  const ids = new Set((items || []).map(function(i){ return i.prodId; }).filter(Boolean)), preg = [];
+  ids.forEach(function(id){
+    const p = S.products.find(function(x){ return x.id === id; }); if(!p || (!p.venc && !p.vencPrev)) return;
+    if(p.venc && (Number(p.stock) || 0) > 0) { preg.push(id); return; }
+    if(p.venc && !p.vencStk && !_vencPaso(p.venc)) return;   // la cargó antes de anotar la compra: es la de esta mercadería
+    _vencBorrar(p, false);
+    try{ _markDirty('products', p.id); }catch(e){}
+  });
+  return preg;
+}
+let _vencPregIds = [];
+function _vencPreguntar(ids) {
+  if(ids) _vencPregIds = ids.slice();
+  const L = _vencPregIds.map(function(id){ return S.products.find(function(p){ return p.id === id; }); }).filter(function(p){ return p && p.venc; });
+  if(!L.length) { if(!ids) _fCerrarOv(); return; }
+  _fOv('<div style="background:var(--surface);width:100%;max-width:440px;border-radius:18px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">'
+    + '<div style="padding:16px 16px 8px"><div style="font-size:18px;font-weight:900;color:var(--text)">📅 ¿Sigue valiendo la fecha?</div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-top:3px;line-height:1.4">Compraste más, pero todavía te quedaban unidades con esta fecha. Si no elegís, queda como está.</div></div>'
+    + '<div style="flex:1;overflow-y:auto;padding:4px 14px">' + L.map(function(p){
+        const id = escH(p.id);
+        return '<div style="border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px;background:#fff"><div style="font-size:15px;font-weight:800;color:var(--text)">' + escH(p.name) + '</div>'
+          + '<div style="font-size:13px;margin-top:3px;color:' + (_vencPaso(p.venc) ? '#b91c1c' : 'var(--text3)') + '">' + (_vencPaso(p.venc) ? 'Venció' : 'Vence') + ' el ' + _vencF(p.venc) + '</div>'
+          + '<div style="display:flex;gap:8px;margin-top:10px"><button data-id="' + id + '" onclick="_vencResp(this.dataset.id,false)" style="' + _VENC_BT + 'background:var(--accent);border:none;color:#fff">Dejar ' + _fFechaCorta(p.venc) + '</button>'
+          + '<button data-id="' + id + '" onclick="_vencResp(this.dataset.id,true)" style="' + _VENC_BT + 'background:var(--surface2);border:1px solid var(--border);color:var(--accent)">Borrar</button></div></div>';
+      }).join('') + '</div>'
+    + '<div style="padding:4px 14px 12px"><button onclick="_fCerrarOv()" style="' + _F_BTN + ';margin-top:0;background:transparent;color:var(--text3)">Cerrar</button></div></div>', true);
+}
+function _vencResp(id, borrar) {
+  const p = S.products.find(function(x){ return x.id === id; });
+  _vencPregIds = _vencPregIds.filter(function(x){ return x !== id; });
+  if(p && borrar) { _vencBorrar(p, false); _vencGrabar(p); }
+  _vencPreguntar();
+}
+// --- Aviso en Inicio y lista ---
+const _VENC_BT = 'flex:1;border-radius:10px;padding:10px 6px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;min-height:42px;';
+function _vencGrabar(p) {
+  try{ _markDirty('products', p.id); }catch(e){}
+  save(['products']);
+  try{ renderProds(); }catch(e){}
+  try{ updDash(); }catch(e){}
+}
+function _vencLista() {
+  const c = _vencCfg();
+  return (S.products || []).filter(function(p){ return p && _vencOk(p.venc) && (Number(p.stock) || 0) > 0 && (_vencPaso(p.venc) || (c.on && _vencDias(p.venc) <= c.dias)); })
+    .sort(function(a, b){ return a.venc.localeCompare(b.venc) || String(a.name).localeCompare(String(b.name)); });
+}
+function _vencCuando(f) {
+  const d = _vencDias(f);
+  return d < -1 ? 'Venció hace ' + (-d) + ' días' : d === -1 ? 'Venció ayer' : d === 0 ? 'Vence hoy' : d === 1 ? 'Vence mañana' : 'Vence en ' + d + ' días';
+}
+function _vencAvisoInicio() {
+  const el = document.getElementById('venc-aviso-ini'); if(!el) return;
+  const L = (window.ejHay && ejHay()) ? [] : _vencLista();
+  if(!L.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const mal = L.filter(function(p){ return _vencPaso(p.venc); }).length, por = L.length - mal, of = L.filter(function(p){ return p.oferta && !_vencPaso(p.venc); }).length;
+  const col = mal ? '#991b1b' : '#8a4b00', prox = L[mal];
+  const tit = mal ? mal + ' producto' + (mal>1?'s':'') + ' vencido' + (mal>1?'s':'') + ' con stock' : por + ' producto' + (por>1?'s':'') + ' por vencer';
+  const sub = mal ? 'No se pueden pedir en la tienda' + (por ? ' · ' + por + ' más por vencer' : '') : _vencCuando(prox.venc) + ': ' + escH(prox.name) + (of ? ' · ' + of + ' en oferta' : '');
+  el.style.display = '';
+  el.innerHTML = '<div onclick="vencAbrir()" role="button" style="margin-bottom:14px;background:' + (mal ? '#fef2f2;border:1.5px solid #dc2626' : '#fff8e1;border:1.5px solid #e0a82e') + ';border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer">'
+    + '<span style="font-size:28px;line-height:1">📅</span>'
+    + '<div style="flex:1;min-width:0"><div style="font-size:15px;font-weight:800;color:' + col + '">' + tit + '</div>'
+    + '<div style="font-size:12.5px;color:' + col + ';margin-top:2px">' + sub + '</div></div>'
+    + '<span style="font-size:13px;font-weight:800;color:' + col + ';text-decoration:underline;white-space:nowrap">Ver ›</span></div>';
+}
+let _vencEdit = '';
+function vencAbrir() { if(S.page === 'dashboard') { try{ history.pushState({page:'dashboard'}, '', ''); }catch(e){} } _vencEdit = ''; vencRender(); }
+function vencRender() {
+  const L = _vencLista(), viejo = document.getElementById('vc-scroll'), y = viejo ? viejo.scrollTop : 0;
+  const inp = 'width:100%;box-sizing:border-box;height:42px;text-align:center;font-size:16px;font-weight:700;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:var(--accent);font-family:inherit';
+  const sec = 'background:var(--surface2);border:1px solid var(--border);color:var(--accent)', pri = 'background:var(--accent);border:none;color:#fff';
+  const filas = L.map(function(p){
+    const mal = _vencPaso(p.venc), id = escH(p.id), may = Number(p.wholesalePrice) || 0, q = Math.round((Number(p.stock) || 0) * 100) / 100;
+    const b = function(txt, js, est){ return '<button data-id="' + id + '" onclick="' + js + '" style="' + _VENC_BT + est + '">' + txt + '</button>'; };
+    let h = '<div data-vc="' + id + '" style="border:1px solid ' + (mal ? '#f3b4b4' : 'var(--border)') + ';background:' + (mal ? '#fef2f2' : '#fff') + ';border-radius:14px;padding:12px;margin-bottom:10px">'
+      + '<div style="font-size:15px;font-weight:800;color:var(--text)">' + escH(p.name) + (p.oferta ? ' <span style="font-size:12px;color:#c2410c">🔥 en oferta</span>' : '') + '</div>'
+      + '<div style="font-size:14px;font-weight:800;margin-top:3px;color:' + (mal ? '#b91c1c' : '#8a4b00') + '">' + _vencCuando(p.venc) + ' (' + _vencF(p.venc) + ') · ' + (q === 1 ? 'queda 1' : 'quedan ' + q.toLocaleString('es-AR')) + '</div>'
+      + '<div style="font-size:13px;color:var(--text3);margin-top:3px">' + (mal ? 'No se puede pedir en la tienda.' : 'Costo $' + _margenNum(Number(p.cost)||0) + ' · Venta $' + _margenNum(Number(p.price)||0) + (may > 0 ? ' · Mayorista $' + _margenNum(may) : '') + '<br>Fecha en la tienda: ' + (p.vencVer ? 'se ve' : 'no se ve')) + '</div>';
+    if(mal) h += '<div style="display:flex;gap:6px;margin-top:10px">' + b('Ya no los tengo', 'vencSinStock(this.dataset.id)', pri) + b('Borrar la fecha', 'vencQuitar(this.dataset.id)', sec) + '</div>';
+    else if(_vencEdit === p.id) h += '<div style="display:flex;gap:8px;margin-top:10px"><label style="flex:1;font-size:12px;color:var(--text3)">Precio de oferta<input id="vc-p" type="number" inputmode="decimal" step="any" value="' + (p.price||'') + '" onfocus="this.select()" oninput="_vencCalc()" style="' + inp + '"></label>'
+        + (may > 0 ? '<label style="flex:1;font-size:12px;color:var(--text3)">Mayorista<input id="vc-w" type="number" inputmode="decimal" step="any" value="' + may + '" onfocus="this.select()" oninput="_vencCalc()" style="' + inp + '"></label>' : '') + '</div>'
+        + '<div id="vc-res" style="font-size:13px;font-weight:700;margin-top:8px"></div>'
+        + '<div style="font-size:12.5px;color:var(--text3);margin-top:4px">En la tienda se va a ver "Vence ' + _vencF(p.venc) + '". Cuando se termine el stock, la oferta se saca sola y vuelve el precio normal.</div>'
+        + '<div style="display:flex;gap:8px;margin-top:10px"><button onclick="_vencEdit=\'\';vencRender()" style="' + _VENC_BT + 'background:transparent;border:1px solid var(--border);color:var(--text3)">Cancelar</button><button onclick="vencOferta()" style="' + _VENC_BT + pri + '">Poner en oferta</button></div>';
+    else h += '<div style="display:flex;gap:6px;margin-top:10px">' + (p.oferta || p.sinStockManual ? '' : b('🔥 Oferta', '_vencEdit=this.dataset.id;vencRender()', pri)) + b(p.vencVer ? 'Ocultar fecha' : 'Mostrar fecha', 'vencVerTog(this.dataset.id)', sec) + b('Ficha', '_fCerrarOv();openProd(this.dataset.id)', 'flex:none;padding:10px 12px;' + sec) + '</div>';
+    return h + '</div>';
+  }).join('');
+  _fOv('<div style="background:var(--surface);width:100%;max-width:480px;border-radius:18px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">'
+    + '<div style="padding:16px 16px 10px"><div style="font-size:18px;font-weight:900;color:var(--text)">📅 Vencimientos' + (L.length ? ' (' + L.length + ')' : '') + '</div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-top:2px;line-height:1.4">Con stock y a ' + _vencCfg().dias + ' días o menos de vencer. Los días se cambian en Configuración → Productos.</div></div>'
+    + '<div id="vc-scroll" style="flex:1;overflow-y:auto;padding:4px 14px">' + (filas || '<div style="padding:30px 10px;text-align:center;color:var(--text3)">✓ No queda ninguno</div>') + '</div>'
+    + '<div style="padding:4px 14px 12px;border-top:1px solid var(--border)"><button onclick="_fCerrarOv()" style="' + _F_BTN + ';margin-top:0;background:transparent;color:var(--text3)">Cerrar</button></div></div>', true);
+  const sc = document.getElementById('vc-scroll'); if(sc) sc.scrollTop = y;
+  if(_vencEdit) _vencCalc();
+}
+function _vencLeer() {
+  const p = S.products.find(function(x){ return x.id === _vencEdit; }); if(!p) return null;
+  const w = document.getElementById('vc-w');
+  return { p: p, w: !!w, price: parseFloat((document.getElementById('vc-p')||{}).value) || 0, may: w ? (parseFloat(w.value) || 0) : (Number(p.wholesalePrice)||0) };
+}
+function _vencCalc() {
+  const el = document.getElementById('vc-res'), d = _vencLeer(); if(!el || !d) return;
+  const c = Number(d.p.cost)||0;
+  const linea = function(t, v){ return !(v > 0) || !(c > 0) ? '' : '<div style="color:' + (v < c ? '#b91c1c' : '#0b7a4b') + '">' + t + ': ' + _margenTxt(v, c) + '</div>'; };
+  el.innerHTML = linea('Venta', d.price) + (d.w ? linea('Mayorista', d.may) : '');
+}
+function vencOferta() {
+  const d = _vencLeer(); if(!d) return;
+  const p = d.p;
+  if(!(d.price > 0)) { toast('Poné el precio de oferta'); return; }
+  if(d.w && !(d.may > 0)) { toast('Poné el precio mayorista'); return; }
+  if(d.may > d.price && !confirm('El mayorista ($' + _margenNum(d.may) + ') queda más caro que el precio de oferta ($' + _margenNum(d.price) + '). ¿Guardar igual?')) return;
+  const antes = Object.assign({}, p);
+  p.oferta = true; p.ofertaDesde = new Date().toISOString(); p.vencVer = true; p.wholesalePrice = d.may;
+  _ofeAlGuardar(p, antes, d.price);
+  if(d.price !== (Number(p.price)||0)) { p.priceHistory = _precioHist(p.priceHistory, p.price, d.price); p.price = d.price; }
+  p.vencOfe = true;
+  _vencEdit = '';
+  _vencGrabar(p); vencRender();
+  toast('🔥 En oferta, con la fecha a la vista' + (p.visible === false ? '. Ojo: está oculto en la tienda' : ''));
+}
+function vencVerTog(id) {
+  const p = S.products.find(function(x){ return x.id === id; }); if(!p) return;
+  p.vencVer = !p.vencVer; _vencGrabar(p); vencRender();
+}
+function vencQuitar(id) {
+  const p = S.products.find(function(x){ return x.id === id; }); if(!p) return;
+  if(!confirm('¿Borrar el vencimiento de ' + p.name + '? Hacelo solo si lo que queda es mercadería nueva: vuelve a poder pedirse en la tienda.')) return;
+  _vencBorrar(p, false); _vencGrabar(p); vencRender();
+}
+function vencSinStock(id) {
+  const p = S.products.find(function(x){ return x.id === id; }); if(!p) return;
+  if(!confirm('¿Poner en 0 el stock de ' + p.name + ' y borrar la fecha?')) return;
+  const it = function(v, a){ const o = { prodId: p.id, name: p.name, stockAnterior: a, stockNuevo: 0, diff: -a }; if(v) o.variante = v; return o; };
+  const items = (p.variantes && p.variantes.length) ? p.variantes.map(function(v){ return it(v, Number((p.stockVariantes||{})[v]) || 0); }).filter(function(x){ return x.stockAnterior !== 0; }) : [it('', Number(p.stock) || 0)];
+  if(!S.ajustes) S.ajustes = [];
+  const aj = { id: 'AJU-' + Date.now(), date: localDateStr(), ts: Date.now(), items: items, tipo: 'ajuste', origen: 'vencido' };
+  S.ajustes.push(aj);
+  try{ _markDirty('ajustes', aj.id); }catch(e){}
+  _vencBorrar(p, false);
+  try{ recalcAllStocks(); }catch(e){}
+  try{ save(['ajustes']); }catch(e){}
+  _vencGrabar(p); vencRender();
+}
+function cfgVencCargar() {
+  const c = _vencCfg(), on = document.getElementById('cfg-vc-on'); if(!on) return;
+  on.checked = c.on; document.getElementById('cfg-vc-dias').value = c.dias;
+  document.getElementById('cfg-vc-box').style.display = c.on ? 'flex' : 'none';
+}
+function saveCfgVenc() {
+  let d = Math.round(Number(document.getElementById('cfg-vc-dias').value));
+  if(!(d >= 1 && d <= 365)) { d = _vencCfg().dias; toast('Poné entre 1 y 365 días'); } else toast('✓ Guardado');
+  S.config = S.config || {};
+  S.config.venc = { on: document.getElementById('cfg-vc-on').checked, dias: d, ts: Date.now() };
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+  cfgVencCargar();
+  try{ updDash(); }catch(e){}
+}
+// ===== FIN VENCIMIENTO =====
 // ===== 4.22.83: alerta de bajo margen. S.config.margen = { on, pct, esp, ts }. Sin configurar: encendida, 10%, sin categoría especial. =====
 function _margenCfg() {
   const c = (S.config && S.config.margen) || {};
@@ -13051,6 +13351,8 @@ function updDash() {
   try { _pcInicioRender(); } catch(e) {}
   try { _faltAutoRevisar(); } catch(e) {}
   try { _faltAvisoInicio(); } catch(e) {}
+  try { _vencRevisar(); } catch(e) {}
+  try { _vencAvisoInicio(); } catch(e) {}
   try { _margenAvisoInicio(); } catch(e) {}
   if(window._datosFirebaseOk && !(window.ejHay && ejHay())) registrarValorInventarioSemanal(valorInv);
   // Resumen día en facturas
@@ -13300,7 +13602,7 @@ async function saveComp(){
   }
 }
 
-function confirmComp(id){if(!confirm('Confirmar esta compra? Se va a actualizar el stock.'))return;const comp=S.compras.find(x=>x.id===id);if(!comp||!comp.draft)return;comp.draft=false;try{_provNormalizar(comp.provId);}catch(e){}comp.items.forEach(item=>{if(!item.prodId)return;const p=S.products.find(x=>x.id===item.prodId);if(p&&item.cost>0)p.cost=item.cost;});try{recalcAllStocks();recalcClientCredits();}catch(e){} try{_markDirty('compras',comp.id);}catch(e){} renderComps();renderProds();renderProvs();updDash();save(['compras','products','nComp']);toast('Compra confirmada - Stock actualizado');}
+function confirmComp(id){if(!confirm('Confirmar esta compra? Se va a actualizar el stock.'))return;const comp=S.compras.find(x=>x.id===id);if(!comp||!comp.draft)return;const _vp=_vencAntesCompra(comp.items||[]);comp.draft=false;try{_provNormalizar(comp.provId);}catch(e){}comp.items.forEach(item=>{if(!item.prodId)return;const p=S.products.find(x=>x.id===item.prodId);if(p&&item.cost>0)p.cost=item.cost;});try{recalcAllStocks();recalcClientCredits();}catch(e){} try{_markDirty('compras',comp.id);}catch(e){} renderComps();renderProds();renderProvs();updDash();save(['compras','products','nComp']);toast('Compra confirmada - Stock actualizado');try{_vencPreguntar(_vp);}catch(e){}}
 function renderComps(){
   const el=document.getElementById('comp-hist');
   if(!S.compras.length){el.innerHTML='<div class="empty"><div class="ei">&#128717;</div><h3>Sin compras</h3><p>Toca + para registrar</p></div>';return;}
@@ -17513,6 +17815,9 @@ body.tn-body{display:block!important;background:linear-gradient(180deg,#dfeaff 0
 .tn-pb{font-size:12px;color:var(--tn-gris);margin-top:2px;font-weight:600}
 .tn-sk{font-size:12.5px;color:var(--tn-verde);font-weight:800;margin-top:2px}
 .tn-sk.ult{color:#dc2626}
+.tn-ven{display:table;font-size:13px;font-weight:900;color:#5a2d00;background:#ffc83d;border-radius:8px;padding:3px 9px;margin-top:4px;line-height:1.3}
+.tn-venb{background:#ffc83d;color:#4a2500;border-radius:10px;padding:9px 10px;margin-top:9px;font-size:16px;font-weight:900;text-align:center;line-height:1.25}
+.tn-of .tn-ven{display:block;text-align:center;font-size:12px;padding:4px 2px;white-space:nowrap}
 .tn-pp{font-size:22px;font-weight:900;color:var(--tn-azul2);margin-top:4px}
 .tn-pp small{font-size:12px;color:var(--tn-gris);font-weight:700}
 .tn-pm{font-size:12.5px;color:var(--tn-verde);font-weight:800;margin-top:1px}
@@ -18252,6 +18557,7 @@ function tiendaAbrirDetalle(pid) {
     +'<div style="font-size:18px;font-weight:800;color:#1a1a2e;margin-bottom:6px">'+p.name+'</div>'
     +'<div style="font-size:22px;font-weight:800;color:#3483fa;margin-bottom:12px">$'+(+p.price).toFixed(0)+'</div>'
     +(p.wholesalePrice&&p.wholesaleQty?'<div style="font-size:13px;color:#2e7d32;font-weight:700;margin-bottom:12px">$'+(+p.wholesalePrice).toFixed(0)+' a partir de '+p.wholesaleQty+' uds</div>':'')
+    +(_vencTiendaHtml(p) ? '<div style="margin-bottom:12px">'+_vencTiendaHtml(p, true)+'</div>' : '')
     +'<div style="font-size:14px;color:#444;line-height:1.6;margin-bottom:20px">'+p.desc+'</div>'
     // Botón agregar
     +'<button onclick="_tnDetalleAgregar(\''+p.id+'\')" style="width:100%;background:#3483fa;color:#fff;border:none;border-radius:12px;padding:14px;font-weight:800;font-size:16px;cursor:pointer">'
@@ -18587,6 +18893,7 @@ function tiendaInit() {
           try { tiendaModoMensaje(); } catch(e) {}
           window._tiendaModoCarga = _cat ? 'rapida' : 'normal';
           Object.assign(S, data);
+          if(_ES_TIENDA_URL) { try { _vencBloquear(S.products); } catch(e) {} }   // 4.22.85
           // Copia propia de la tienda: solo catalogo y configuracion (nunca clientes ni facturas).
           // Ya no se toca la copia de la app del negocio.
           try { _tiendaCacheGuardar(data); } catch(e) {}
@@ -19204,6 +19511,7 @@ function _relInyectar() {
   r.prods.forEach(function(p){ ids[p.id] = 1; });
   S.products = (S.products || []).filter(function(p){ return !p || !ids[p.id]; })
     .concat(r.prods.map(function(p){ return Object.assign({}, p, { visible: true }); }));
+  try { _vencBloquear(S.products); } catch(e) {}   // 4.22.85
 }
 function _relFaltaTxt(ms) {
   const m = Math.max(1, Math.ceil(ms / 60000));
@@ -19345,6 +19653,7 @@ function _tnInicioHtml(todos) {
       h += '<div class="tn-of" onclick="tiendaIrAProducto(\'' + p.id + '\')"><span class="tag">OFERTA</span>' + _tnImg(p)
         + '<div class="n">' + _tnEsc(p.name) + '</div><div class="pr">' + fmtPesos(precio) + '</div>'
         + '<div class="lv">' + (esMay ? 'llevando ' + p.wholesaleQty + ' o más' : '') + '</div>'
+        + _vencTiendaHtml(p)
         + (p.sinStockManual ? '<button class="ad" disabled style="background:#eee;color:#999">No disponible</button>'
           : '<button class="ad' + (enPedido ? ' on' : '') + '" data-tid="' + p.id + '" onclick="event.stopPropagation();tiendaAdd(this.dataset.tid)">' + (enPedido ? '✓ ' + enPedido + ' en tu pedido' : '+ Agregar') + '</button>')
         + '</div>';
@@ -19482,7 +19791,7 @@ function tiendaProdCardNueva(p) {
   return '<div class="tn-pc' + (qty > 0 ? ' sel' : '') + '" data-prod-id="' + p.id + '">'
     + (sinStock ? '<div class="tn-rib">' + (p.relAgotado ? 'AGOTADO' : 'SIN STOCK') + '</div>' : '')
     + '<div class="tn-pt">' + img + '<div class="tn-pi"><div class="tn-pn">' + _tnEsc(p.name) + (p.oferta ? '<span class="tn-ofb">OFERTA</span>' : '') + (!sinStock && _tnVolvio(p) ? '<span class="tn-volb">VOLVIÓ</span>' : '') + '</div>'
-    + '<div class="tn-pb">' + sub + '</div>' + stk + precio + mayor + descHtml + '</div></div>' + comboHtml + ctrl + '</div>';
+    + '<div class="tn-pb">' + sub + '</div>' + stk + precio + mayor + descHtml + '</div></div>' + _vencTiendaHtml(p, true) + comboHtml + ctrl + '</div>';
 }
 function tiendaDecBulto(id) {
   const p = S.products.find(function(x){ return x.id === id; });
@@ -20032,6 +20341,7 @@ function tiendaRenderCarrito() {
     return '<div style="background:#fff;border-radius:12px;padding:12px;display:flex;align-items:center;gap:12px;border:1px solid #eef0f5;margin-bottom:8px">'
       +'<div style="font-size:28px">'+emoji+'</div>'
       +'<div style="flex:1"><div style="font-size:14px;font-weight:600;color:#1a1a2e">'+name+'</div>'
+      +(p ? _vencTiendaHtml(p) : '')
       +'<div style="font-size:12px;color:#999;margin-top:1px">$'+price.toFixed(0)+' c/u × '+_qtyTxt(qty)+'</div>'
       +'<div style="font-size:16px;font-weight:800;color:#3483fa;margin-top:2px">$'+(price*qty).toFixed(0)+'</div></div>'
       +'<div style="display:flex;align-items:center;gap:10px">'
@@ -20205,6 +20515,7 @@ async function tiendaConfirmar() {
     try { tiendaRender(); } catch(e) {}
     return;
   }
+  if(_ES_TIENDA_URL) { try { _vencBloquear(S.products); } catch(e) {} }   // 4.22.85
   // Verificar productos que ya no están disponibles en la tienda (deshabilitados después de agregarlos al carrito)
   const noDisponibles = [];
   for(const [id, qty] of items) {
