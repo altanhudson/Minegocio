@@ -42,8 +42,35 @@ Reglas:
 - "seguro": false si dudás del producto, del sabor, del tamaño, de las unidades o de algún número. En "duda" explicá en pocas palabras qué revisar; si no hay duda, "".
 - Si algo no se lee, poné 0 o "" y decilo en "duda". No lo supongas.`;
 
+// USD por millon de tokens de MODELO (platform.claude.com/docs/en/about-claude/pricing, 27/12/2026).
+// Si cambia el modelo o el precio, actualizar aca.
+const PRECIO = { corte: 100000, bajo: { entra: 0.10, sale: 0.50 }, alto: { entra: 0.50, sale: 2.50 } };
+function costoUSD(u) {
+  const entra = ((u && u.input_tokens) || 0) + ((u && u.cache_creation_input_tokens) || 0) + ((u && u.cache_read_input_tokens) || 0);
+  const p = entra > PRECIO.corte ? PRECIO.alto : PRECIO.bajo;
+  return (entra * p.entra + ((u && u.output_tokens) || 0) * p.sale) / 1e6;
+}
+const hoyAR = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+const refMes = (mes) => admin.firestore().collection('facturasIA').doc('mes-' + mes);
+// Se anota todo lo que la API cobro, aunque despues la lectura no sirva. Si falla el guardado, la lectura sigue.
+async function anotarGasto(uso) {
+  const usd = costoUSD(uso);
+  try {
+    const inc = admin.firestore.FieldValue.increment, ref = refMes(hoyAR().slice(0, 7));
+    await ref.set({ lecturas: inc(1), usd: inc(usd) }, { merge: true });
+    const s = await ref.get();
+    return { usd, mes: s.data().usd || 0 };
+  } catch (e) { logger.error('gasto', e); return { usd, mes: null }; }
+}
+function soloDuenos(req) {
+  const t = req.auth && req.auth.token;
+  if (!t || !t.email_verified || !DUENOS.includes(String(t.email || '').toLowerCase())) {
+    throw new HttpsError('permission-denied', 'Solo los dueños pueden leer facturas.');
+  }
+}
+
 async function contarUso(uid) {
-  const dia = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(new Date());
+  const dia = hoyAR();
   const ref = admin.firestore().collection('facturasIA').doc(dia);
   await admin.firestore().runTransaction(async (t) => {
     const s = await t.get(ref);
@@ -70,10 +97,7 @@ async function pedir(cuerpo) {
 exports.leerFactura = onCall(
   { region: 'southamerica-east1', secrets: [CLAVE], timeoutSeconds: 180, memory: '512MiB', maxInstances: 2 },
   async (req) => {
-    const t = req.auth && req.auth.token;
-    if (!t || !t.email_verified || !DUENOS.includes(String(t.email || '').toLowerCase())) {
-      throw new HttpsError('permission-denied', 'Solo los dueños pueden leer facturas.');
-    }
+    soloDuenos(req);
     const d = req.data || {};
     const foto = String(d.foto || '');
     const catalogo = String(d.catalogo || '');
@@ -101,6 +125,7 @@ exports.leerFactura = onCall(
       if (r.status === 401) throw new HttpsError('failed-precondition', 'La clave guardada no es válida.');
       throw new HttpsError('unavailable', 'La API respondió ' + r.status + ': ' + m.slice(0, 160));
     }
+    const gasto = await anotarGasto(j.usage);
     if (j.stop_reason !== 'end_turn') {
       logger.error('stop_reason', j.stop_reason);
       throw new HttpsError('aborted', j.stop_reason === 'max_tokens' ? 'La factura es muy larga. Sacala en dos fotos.' : 'No se pudo leer la factura.');
@@ -108,7 +133,20 @@ exports.leerFactura = onCall(
     const bloque = (j.content || []).find((b) => b.type === 'text');
     let datos;
     try { datos = JSON.parse(bloque.text); } catch (e) { throw new HttpsError('aborted', 'La respuesta llegó incompleta. Probá otra vez.'); }
-    logger.info('factura leida', { renglones: (datos.items || []).length, uso: j.usage });
-    return { datos, uso: j.usage || null };
+    logger.info('factura leida', { renglones: (datos.items || []).length, uso: j.usage, usd: gasto.usd });
+    return { datos, uso: j.usage || null, gasto };
+  }
+);
+
+// Gasto calculado de este mes y del anterior, para Configuracion
+exports.gastoFacturas = onCall(
+  { region: 'southamerica-east1', maxInstances: 2 },
+  async (req) => {
+    soloDuenos(req);
+    const mes = hoyAR().slice(0, 7), [a, m] = mes.split('-').map(Number);
+    const ant = m === 1 ? (a - 1) + '-12' : a + '-' + String(m - 1).padStart(2, '0');
+    const leer = async (k) => { const s = await refMes(k).get(); const d = s.exists ? s.data() : {}; return { mes: k, lecturas: d.lecturas || 0, usd: d.usd || 0 }; };
+    const [actual, anterior] = await Promise.all([leer(mes), leer(ant)]);
+    return { actual, anterior };
   }
 );

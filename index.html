@@ -153,6 +153,11 @@
     const r = await fn(datos);
     return r.data;
   };
+  // 4.22.84 - Gasto calculado de la lectura de facturas
+  window._fbGastoFacturas = async function() {
+    const r = await httpsCallable(getFunctions(app, 'southamerica-east1'), 'gastoFacturas', { timeout: 30000 })({});
+    return r.data;
+  };
   // 4.22.24 - Actividad de testers (solo duenos): la funcion del servidor lo vuelve a comprobar
   window._fbActividadTesters = async function(emails) {
     const fn = httpsCallable(getFunctions(app, 'southamerica-east1'), 'actividadTesters');
@@ -529,7 +534,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -623,7 +628,7 @@
                 cfgMerge.horarioCorteTs = tsEx;
               }
               // Igual para los datos del negocio: gana el cambio mas nuevo.
-              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen'].forEach(function(k){
+              ['negocio','catEspecial','descRetiro','stockTienda','relampago','tiendaAuto','faltAuto','compPago','catOff','repartoHoy','msgPend','margen','iaGasto'].forEach(function(k){
                 const tE = (ex[k] && ex[k].ts) || 0, tN = (nv[k] && nv[k].ts) || 0;
                 if(tE > tN) cfgMerge[k] = ex[k];
               });
@@ -2184,6 +2189,18 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
           <label for="cfg-comp-pagadas" style="font-size:14px;font-weight:600;flex:1;line-height:1.35">Las compras nuevas quedan pagadas<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Prendido: al guardar una compra se toma como pagada por el total (lo podés cambiar en "Pagaste"). Apagado: quedan a pagar y lo que debés se ve en Proveedores.</span></label>
           <input type="checkbox" class="sw-pill" role="switch" id="cfg-comp-pagadas" onchange="saveCfgCompPago()">
         </div>
+      </div>
+    </div>
+    <div class="card" id="cfg-iag-card" style="margin-bottom:12px;display:none">
+      <div class="card-header"><span class="card-title">📷 Gasto de leer facturas con foto</span></div>
+      <div style="padding:14px 16px">
+        <div id="cfg-iag-datos" style="min-height:60px"></div>
+        <div style="display:flex;align-items:center;gap:8px;margin-top:14px;font-size:14px;font-weight:600">
+          <label for="cfg-iag-max" style="flex:1;line-height:1.35">Avisar si paso en el mes de<br><span style="font-weight:400;font-size:12.5px;color:var(--text3)">Solo avisa, no corta el servicio. Vacío: sin aviso.</span></label>
+          <span>US$</span>
+          <input type="number" id="cfg-iag-max" inputmode="decimal" min="0" step="any" placeholder="—" onfocus="this.select()" onchange="saveCfgIaGasto()" style="width:76px;padding:8px 10px;border:1.5px solid var(--border);border-radius:10px;background:var(--surface);font-size:15px;font-weight:700;color:var(--text);text-align:center">
+        </div>
+        <div style="font-size:12.5px;color:var(--text3);margin-top:14px;line-height:1.45">Es un cálculo de la app. El gasto oficial y el saldo que te queda están en <a href="https://platform.claude.com" target="_blank" rel="noopener" style="color:var(--accent2);font-weight:700">platform.claude.com</a>.</div>
       </div>
     </div>
     </div>
@@ -4699,6 +4716,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.84', f:'27/12/2026', t:[
+    'Configuración → Productos: cuánto se gasta en leer facturas con foto (este mes, promedio por factura y mes anterior), con un aviso opcional si pasás un monto. Solo para los dueños.',
+  ]},
   {v:'4.22.83', f:'27/12/2026', t:[
     'Inicio: alerta de bajo margen. Avisa qué productos comprados en los últimos 30 días dejan poca ganancia o se venden por debajo del costo. Ahí mismo cambiás el precio o tocás "Está bien así".',
     'Ingreso con foto: ya no pregunta el proveedor. Lo reconoce por el nombre, el CUIT o los productos; si no puede, te lo pregunta y lo recuerda. También reconoce mejor los productos con nombre abreviado.',
@@ -5340,6 +5360,7 @@ function showPage(p) {
     try{ cfgFactCargar(); }catch(e){}
     try{ cfgFaltAutoCargar(); }catch(e){}
     try{ cfgMargenCargar(); }catch(e){}
+    try{ cfgIaGastoCargar(); }catch(e){}
     try{ cfgCompPagoCargar(); }catch(e){}
     try{
       const inp = document.getElementById('cfg-horario-corte');
@@ -9652,6 +9673,48 @@ function iaAtras() {
   if(_ia && _ia.datos) { if(_ia.filas && !document.getElementById('ia-scroll')) { iaRevisar(); return; } if(!confirm('¿Descartar lo leído?')) return; }
   iaCerrar();
 }
+// 4.22.84: medidor de gasto. S.config.iaGasto = { max, ts } (max 0 = sin aviso)
+function _iaGastoMax() { return Number(((S.config && S.config.iaGasto) || {}).max) || 0; }
+function _iaUSD(n, dec) { return 'US$ ' + (Number(n)||0).toLocaleString('es-AR', { minimumFractionDigits: dec || 2, maximumFractionDigits: dec || 2 }); }
+function _iaGastoPinta(d) {
+  const el = document.getElementById('cfg-iag-datos'); if(!el) return;
+  const a = d.actual, b = d.anterior, max = _iaGastoMax(), pasado = max > 0 && a.usd > max;
+  const fila = function(t, v){ return '<div style="display:flex;justify-content:space-between;gap:12px;font-size:14px;padding:5px 0"><span style="color:var(--text3)">' + t + '</span><b style="text-align:right">' + v + '</b></div>'; };
+  const fact = function(n){ return n + ' factura' + (n === 1 ? '' : 's'); };
+  el.innerHTML = '<div style="font-size:26px;font-weight:900;color:' + (pasado ? '#b91c1c' : 'var(--accent)') + '">' + (a.usd > 0 && a.usd < .01 ? 'Menos de US$ 0,01' : _iaUSD(a.usd)) + '</div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-bottom:8px">gastado este mes</div>'
+    + (pasado ? '<div style="background:#fee2e2;color:#991b1b;border-radius:10px;padding:9px 12px;font-size:13.5px;font-weight:700;margin-bottom:8px">Pasaste el aviso de ' + _iaUSD(max) + '</div>' : '')
+    + fila('Leídas este mes', fact(a.lecturas))
+    + fila('Promedio por factura', a.lecturas ? _iaUSD(a.usd / a.lecturas, 4) : '—')
+    + fila('Mes anterior', b.lecturas ? _iaUSD(b.usd) + ' · ' + fact(b.lecturas) : 'Sin datos');
+}
+async function cfgIaGastoCargar() {
+  const card = document.getElementById('cfg-iag-card'), el = document.getElementById('cfg-iag-datos'); if(!card || !el) return;
+  const ok = iaDisponible() && typeof window._fbGastoFacturas === 'function';
+  card.style.display = ok ? '' : 'none';
+  if(!ok) return;
+  document.getElementById('cfg-iag-max').value = _iaGastoMax() || '';
+  if(window._iaGastoDatos) _iaGastoPinta(window._iaGastoDatos); else el.innerHTML = '<div style="font-size:14px;color:var(--text3)">Cargando…</div>';
+  try {
+    window._iaGastoDatos = await window._fbGastoFacturas();
+    _iaGastoPinta(window._iaGastoDatos);
+  } catch(e) {
+    console.warn('gastoFacturas', e);
+    window._iaGastoDatos = null;
+    el.innerHTML = '<div style="font-size:14px;color:var(--text3);line-height:1.45">No se pudo cargar el gasto. Revisá la señal. Si es la primera vez, falta publicar la función nueva.</div><button onclick="cfgIaGastoCargar()" class="btn btn-ghost btn-sm" style="margin-top:8px">Probar otra vez</button>';
+  }
+}
+function saveCfgIaGasto() {
+  const n = Number(document.getElementById('cfg-iag-max').value);
+  S.config = S.config || {};
+  S.config.iaGasto = { max: n > 0 ? n : 0, ts: Date.now() };
+  try{ _markDirty('config'); }catch(e){}
+  try{ save(['config']); }catch(e){}
+  try{ if(typeof window._fbSaveDirty === 'function') window._fbSaveDirty(S).catch(function(){}); }catch(e){}
+  document.getElementById('cfg-iag-max').value = _iaGastoMax() || '';
+  if(window._iaGastoDatos) _iaGastoPinta(window._iaGastoDatos);
+  toast(n > 0 ? '✓ Te aviso si pasás ' + _iaUSD(n) + ' en el mes' : 'Sin aviso de gasto');
+}
 function nuevaCompraElegir() { if(iaDisponible()) iaElegirModo(); else openNuevaCompra(); }
 
 function _iaNorm(t) { return String(t||'').toLowerCase().replace(/\s+/g,' ').trim(); }
@@ -9679,6 +9742,7 @@ async function iaLeer() {
     const res = await window._fbLeerFactura({ foto: b64, catalogo: _iaCatalogo(esta.provId), proveedor: esta.provNombre });
     if(_ia !== esta) return; // canceló mientras leía
     _ia.datos = res.datos || {};
+    { const g = res.gasto && Number(res.gasto.mes), mx = _iaGastoMax(); if(mx > 0 && g > mx) toast('⚠️ Leer facturas: este mes llevás ' + _iaUSD(g) + ' (aviso en ' + _iaUSD(mx) + ')'); }
     const det = _iaDetectarProveedor(_ia.datos);
     _ia.probables = det.lista;
     if(!_ia.provId) {
