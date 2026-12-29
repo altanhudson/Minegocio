@@ -4739,6 +4739,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.89', f:'29/12/2026', t:[
+    'Bajo margen y ficha: más claro. Dos renglones, siempre iguales: cuánto ganás con la última compra (y dónde fue) y cuánto con el promedio de 30 días.',
+    'Ya no avisa porque un proveedor aumentó: solo si con tu último costo o con el promedio ganás menos que el límite de Configuración.',
+  ]},
   {v:'4.22.88', f:'29/12/2026', t:[
     'Compras: botón "Comparar con la factura" en el detalle de cada compra. Lee la foto y te muestra solo las diferencias: cantidades, costos, lo que falta y lo que sobra. En cada una elegís corregir o dejar así.',
   ]},
@@ -12496,33 +12500,36 @@ function _costoProm(p) {
   const provs = Array.from(g.values()).sort(function(a,b){ return b.q - a.q; });
   if(provs.length < 2) return null;
   const q = provs.reduce(function(t,e){ return t + e.q; }, 0), prom = provs.reduce(function(t,e){ return t + e.t; }, 0) / q;
-  // Si el habitual (al que mas le compraste) aumento, el promedio quedo atrasado: vale su ultimo costo
-  const h = provs[0], u = h.ult, ant = todas.filter(function(x){ return x.pv === h.pv && x !== u && !raro(x) && (x.f < u.f || (x.f === u.f && x.ts < u.ts)); }).sort(function(a,b){ return b.f.localeCompare(a.f) || b.ts - a.ts; }).find(function(x){ return Math.abs(x.c - u.c) / u.c > .01; });
-  const subio = !!ant && u.c > ant.c * 1.01 && u.c > prom * 1.005;
-  const ficha = Number(p.cost) || 0, max = Math.max.apply(null, L.map(function(x){ return x.c; }));
-  const masAlto = ficha > max * 1.005 && ficha < med * 2;   // lo subiste a mano en la ficha
-  return { prom: _iaR2(prom), q: q, provs: provs, subio: subio, masAlto: masAlto, antes: ant ? ant.c : 0, ref: masAlto ? ficha : subio ? u.c : _iaR2(prom), raras: mes.length - L.length };
+  return { prom: _iaR2(prom), q: q, provs: provs, ref: _iaR2(prom), raras: mes.length - L.length };
 }
 // Costo de la alerta: el mas alto entre el ultimo y el promedio (el promedio suma avisos, nunca saca)
 function _mgCosto(p) { const c = _costoProm(p), u = Number(p && p.cost) || 0; return c ? Math.max(c.ref, u) : u; }
+// De donde sale el costo de la ficha: la ultima compra, o puesto a mano
+function _cpUltTxt(p, costo) {
+  const l = (p && _cpIndice().get(p.id)) || [], u = l.reduce(function(a,x){ return !a || x.f > a.f || (x.f === a.f && x.ts >= a.ts) ? x : a; }, null);
+  const s = u && l.find(function(x){ return x.f === u.f && Math.abs(x.c - costo) < .01; });
+  return s ? 'Última compra: <b>$' + _margenNum(costo) + '</b>' + (s.nom ? ' en ' + escH(s.nom) : '') : 'Costo de la ficha: <b>$' + _margenNum(costo) + '</b>';
+}
+function _cpPromTxt(c) {
+  const n = c.provs.map(function(e){ return escH(e.nom || 'otro'); }), v = n.slice(0, 3), m = n.length - v.length;
+  return 'Promedio 30 días: <b>$' + _margenNum(c.prom) + '</b> entre ' + (m ? v.join(', ') + ' y ' + m + ' más' : v.slice(0, -1).join(', ') + ' y ' + v[v.length - 1]);
+}
+function _cpColor(v, c) { return v < c ? '#b91c1c' : _margenPct(v, c) < _margenCfg().pct - 1e-6 ? '#8a4b00' : '#0b7a4b'; }
 function _cpCant(q) { return (Math.round(q * 100) / 100).toLocaleString('es-AR'); }
 function _cpFicha() {
   const el = document.getElementById('p-cprom'); if(!el) return;
   const p = S.editId ? S.products.find(function(x){ return x.id === S.editId; }) : null, n = function(i){ return parseFloat(document.getElementById(i).value) || 0; };
   const c = p ? _costoProm(Object.assign({}, p, { cost: n('p-cost') })) : null;
   if(!c) { el.style.display = 'none'; el.innerHTML = ''; return; }
-  const abierto = !!el.querySelector('details[open]'), v = n('p-price'), w = n('p-wprice'), pct = n('p-margen-pct'), lim = _margenCfg().pct;
-  const col = function(x){ return x < c.ref ? '#b91c1c' : _margenPct(x, c.ref) < lim ? '#8a4b00' : '#0b7a4b'; };
-  const lin = function(t, x){ return x > 0 ? '<div style="color:' + col(x) + ';font-weight:700">' + t + _margenTxt(x, c.ref) + '</div>' : ''; };
+  const abierto = !!el.querySelector('details[open]'), v = n('p-price'), w = n('p-wprice'), pct = n('p-margen-pct'), uc = n('p-cost');
+  const lin = function(t, x, k){ return x > 0 && k > 0 ? '<div style="color:' + _cpColor(x, k) + ';font-weight:700">' + t + _margenTxt(x, k) + '</div>' : ''; };
+  const par = function(k){ return lin(w > 0 ? 'Minorista: ' : '', v, k) + lin('Mayorista: ', w, k); };
   const sug = pct > 0 ? Math.round(c.ref * (1 + pct / 100)) : 0;
-  const alto = c.subio || c.masAlto;
   el.style.display = '';
-  el.innerHTML = '<div style="background:var(--surface);border:1px solid ' + (alto ? '#e0a82e' : 'var(--border)') + ';border-radius:12px;padding:11px 12px;margin-top:10px;font-size:13.5px;line-height:1.5;color:var(--text)">'
-    + '<div style="font-size:14.5px;font-weight:800">📊 Promedio 30 días: $' + _margenNum(c.prom) + '</div>'
-    + (c.masAlto ? '<div style="color:#8a4b00;font-weight:700">El costo de la ficha es más alto que todo lo que pagaste: se usa ese ($' + _margenNum(c.ref) + ').</div>'
-      : c.subio ? '<div style="color:#8a4b00;font-weight:700">Aumentó: ' + escH(c.provs[0].nom) + ' pasó de $' + _margenNum(c.antes) + ' a $' + _margenNum(c.ref) + '. Usá ese costo.</div>' : '')
-    + lin(w > 0 ? 'Minorista: ' : '', v) + lin('Mayorista: ', w)
-    + (sug && sug !== v ? '<button type="button" onclick="document.getElementById(\'p-price\').value=' + sug + ';_cpFicha()" style="margin-top:8px;border:1px solid var(--border);background:var(--surface2);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;font-family:inherit">Para ganar ' + _margenNum(pct) + '%: usar $' + sug.toLocaleString('es-AR') + '</button>' : '')
+  el.innerHTML = '<div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:11px 12px;margin-top:10px;font-size:13.5px;line-height:1.5;color:var(--text)">'
+    + (uc > 0 ? '<div>' + _cpUltTxt(p, uc) + '</div>' + par(uc) + '<div style="height:8px"></div>' : '')
+    + '<div>' + _cpPromTxt(c) + '</div>' + par(c.ref)
+    + (sug && sug !== v ? '<button type="button" onclick="document.getElementById(\'p-price\').value=' + sug + ';_cpFicha()" style="margin-top:8px;border:1px solid var(--border);background:var(--surface2);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;font-family:inherit">Para ganar ' + _margenNum(pct) + '% sobre el promedio: usar $' + sug.toLocaleString('es-AR') + '</button>' : '')
     + '<details' + (abierto ? ' open' : '') + ' style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;color:var(--accent2);padding:6px 0">Ver por proveedor</summary>'
     + c.provs.map(function(e){ return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span>' + escH(e.nom || 'Sin proveedor') + '<span style="color:var(--text3)"> · ' + _cpCant(e.q) + ' u</span></span><b style="white-space:nowrap">$' + _margenNum(e.t / e.q) + '</b></div>'; }).join('')
     + (c.raras ? '<div style="font-size:12.5px;color:#8a4b00;padding-top:6px">' + (c.raras === 1 ? 'No conté 1 compra con un costo muy distinto: puede ser un bulto cargado como unidad.' : 'No conté ' + c.raras + ' compras con un costo muy distinto: pueden ser bultos cargados como unidad.') + '</div>' : '') + '</details></div>';
@@ -12592,9 +12599,8 @@ function margenRender() {
     const v = _margenVenta(p), may = Number(p.wholesalePrice)||0, cp = _costoProm(p), rc = _mgCosto(p), mal = v < rc, uc = Number(p.cost)||0, id = escH(p.id);
     let h = '<div data-mg="' + id + '" style="border:1px solid ' + (mal ? '#f3b4b4' : 'var(--border)') + ';background:' + (mal ? '#fef2f2' : '#fff') + ';border-radius:14px;padding:12px;margin-bottom:10px">'
       + '<div style="font-size:15px;font-weight:800;color:var(--text)">' + escH(p.name) + (p.oferta ? ' <span style="font-size:12px;color:#c2410c">🔥 en oferta</span>' : '') + '</div>'
-      + '<div style="font-size:13px;color:var(--text3);margin-top:3px">' + (cp ? 'Último costo $' : 'Costo $') + _margenNum(Number(p.cost)||0) + '' + ' · Venta $' + _margenNum(Number(p.price)||0) + (may > 0 ? ' · Mayorista $' + _margenNum(may) + (p.wholesaleQty ? ' (x' + p.wholesaleQty + ')' : '') : '') + '</div>'
-      + '<div style="font-size:14px;font-weight:800;margin-top:4px;color:' + (v < uc ? '#b91c1c' : _margenPct(v, uc) < cfg.pct ? '#8a4b00' : '#0b7a4b') + '">' + (cp && cp.ref !== uc ? 'Con el último costo: ' : '') + _margenTxt(v, uc > 0 ? uc : rc) + (may > 0 && may === v ? ' a precio mayorista' : '') + '</div>'
-      + (cp && cp.ref !== uc ? '<div style="font-size:14px;font-weight:800;margin-top:2px;color:' + (v < cp.ref ? '#b91c1c' : _margenPct(v, cp.ref) < cfg.pct ? '#8a4b00' : '#0b7a4b') + '">' + (cp.subio ? escH(cp.provs[0].nom) + ' aumentó a $' : 'Con el promedio de 30 días, $') + _margenNum(cp.ref) + ': ' + _margenTxt(v, cp.ref) + '</div>' : '');
+      + '<div style="font-size:13px;color:var(--text3);margin-top:3px">Venta $' + _margenNum(Number(p.price)||0) + (may > 0 ? ' · Mayorista $' + _margenNum(may) + (p.wholesaleQty ? ' (x' + p.wholesaleQty + ')' : '') : '') + '</div>'
+      + [[_cpUltTxt(p, uc), uc], cp && Math.abs(cp.ref - uc) > uc * .002 ? [_cpPromTxt(cp), cp.ref] : null].filter(function(x){ return x && x[1] > 0; }).map(function(x){ return '<div style="font-size:13.5px;color:var(--text);margin-top:7px;line-height:1.4">' + x[0] + '</div><div style="font-size:14.5px;font-weight:800;color:' + _cpColor(v, x[1]) + '">' + _margenTxt(v, x[1]) + (may > 0 && may === v ? ' a precio mayorista' : '') + '</div>'; }).join('');
     if(_margenVerOk) {
       h += '<div style="display:flex;margin-top:10px"><button data-id="' + id + '" onclick="margenOk(this.dataset.id,false)" style="' + bt + 'background:var(--surface2);border:1px solid var(--border);color:var(--accent)">Volver a avisar</button></div>';
     } else if(_margenEdit === p.id) {
@@ -12613,7 +12619,7 @@ function margenRender() {
   const link = 'background:none;border:none;color:var(--accent2);font-size:13.5px;font-weight:700;cursor:pointer;font-family:inherit;padding:10px;width:100%';
   _fOv('<div style="background:var(--surface);width:100%;max-width:480px;border-radius:18px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">'
     + '<div style="padding:16px 16px 10px"><div style="font-size:18px;font-weight:900;color:var(--text)">' + (_margenVerOk ? '✓ Marcados "Está bien así"' : '📉 Bajo margen' + (L.length ? ' (' + L.length + ')' : '')) + '</div>'
-    + '<div style="font-size:13px;color:var(--text3);margin-top:2px;line-height:1.4">' + (_margenVerOk ? 'No avisan mientras no suba el costo ni baje el precio.' : 'Comprados en los últimos 30 días que dejan menos del ' + _margenNum(cfg.pct) + '% sobre el costo. Si compraste en varios lugares, también mira el costo promedio. El límite se cambia en Configuración → Productos.') + '</div></div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-top:2px;line-height:1.4">' + (_margenVerOk ? 'No avisan mientras no suba el costo ni baje el precio.' : 'Dejan menos del ' + _margenNum(cfg.pct) + '% con la última compra o con el promedio. El límite se cambia en Configuración → Productos.') + '</div></div>'
     + '<div id="mg-scroll" style="flex:1;overflow-y:auto;padding:4px 14px">' + (filas || '<div style="padding:30px 10px;text-align:center;color:var(--text3)">✓ No queda ninguno con bajo margen</div>') + '</div>'
     + '<div style="padding:4px 14px 12px;border-top:1px solid var(--border)">'
     + (_margenVerOk ? '<button onclick="_margenVerOk=false;margenRender()" style="' + link + '">← Volver a la lista</button>' : (oks.length ? '<button onclick="_margenVerOk=true;_margenEdit=\'\';margenRender()" style="' + link + '">Ver los ' + oks.length + ' marcados "Está bien así"</button>' : ''))
@@ -12628,9 +12634,10 @@ function _margenLeer() {
 }
 function margenCalc() {
   const el = document.getElementById('mg-res'), d = _margenLeer(); if(!el || !d) return;
-  const c = _mgCosto(d.p), lim = _margenCfg().pct;
-  const linea = function(t, v){ return !(v > 0) ? '' : '<div style="color:' + (v < c ? '#b91c1c' : _margenPct(v, c) < lim - 1e-6 ? '#8a4b00' : '#0b7a4b') + '">' + t + ': ' + _margenTxt(v, c) + '</div>'; };
-  el.innerHTML = linea('Venta', d.price) + (document.getElementById('mg-w') ? linea('Mayorista', d.may) : '')
+  const c = _mgCosto(d.p), lim = _margenCfg().pct, cp = _costoProm(d.p), uc = Number(d.p.cost)||0;
+  const linea = function(t, v, k){ return !(v > 0) || !(k > 0) ? '' : '<div style="color:' + _cpColor(v, k) + '">' + t + ': ' + _margenTxt(v, k) + '</div>'; };
+  const par = function(k){ return linea('Venta', d.price, k) + (document.getElementById('mg-w') ? linea('Mayorista', d.may, k) : ''); }, t = function(x){ return '<div style="font-weight:600;color:var(--text3);margin-top:4px">' + x + '</div>'; };
+  el.innerHTML = (cp ? t('Con la última compra') : '') + par(uc) + (cp ? t('Con el promedio') + par(cp.ref) : '')
     + '<div style="font-weight:600;color:var(--text3);margin-top:2px">Para llegar al ' + _margenNum(lim) + '%: $' + Math.ceil(Math.round(c * (1 + lim/100) * 100) / 100).toLocaleString('es-AR') + '</div>';
 }
 function margenGuardar() {
