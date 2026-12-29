@@ -4739,6 +4739,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.91', f:'29/12/2026', t:[
+    'Ingreso con foto: si es un producto nuevo, ahí mismo le ponés el nombre que quieras, el % de ganancia y el precio de venta.',
+    'Bajo margen → Cambiar precio: podés poner el % de ganancia y calcula el precio, minorista y mayorista.',
+  ]},
   {v:'4.22.90', f:'29/12/2026', t:[
     'Ingreso con foto: si falta completar algo, "Pasar a la compra" te lleva a ese renglón y lo marca en rojo.',
     'Arreglado: los avisos cortos de abajo quedaban tapados por algunas pantallas y no se veían.',
@@ -10116,11 +10120,12 @@ function iaRevisar() {
   const filas = _ia.filas.map((f,n) => {
     const p = S.products.find(x=>x.id===f.prodId);
     const av = f.casa ? [] : _iaAvisos(f), col = _iaColor(f, av);
-    const nombre = p ? p.name : (f.nuevo ? 'Producto nuevo: ' + f.texto : 'Sin producto');
+    const nombre = p ? p.name : (f.nuevo ? 'Producto nuevo' : 'Sin producto');
     return '<div id="ia-f-' + n + '" style="border:1px solid ' + col[0] + ';background:' + col[1] + ';border-radius:14px;padding:12px;margin-bottom:10px;' + (f.casa ? 'opacity:.55' : '') + '">'
       + '<div style="font-size:12px;color:var(--text3)">Factura: ' + escH(f.texto) + '</div>'
       + '<div style="display:flex;gap:8px;align-items:center;margin-top:4px"><div style="flex:1;font-weight:700;font-size:15px"><span id="ia-ok-' + n + '" style="color:#0b7a5a">' + (!f.casa && !av.length ? '✓ ' : '') + '</span>' + escH(nombre) + '</div>'
-      + '<button onclick="iaBuscar(' + n + ')" style="border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--accent)">' + (p ? 'Cambiar' : 'Elegir') + '</button></div>'
+      + '<button onclick="iaBuscar(' + n + ')" style="border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--accent)">' + (p || f.nuevo ? 'Cambiar' : 'Elegir') + '</button></div>'
+      + (!p && f.nuevo && !f.casa ? _iaNuevoHtml(n) : '')
       + (p && (p.variantes||[]).length ? '<select onchange="iaCampo(' + n + ',\'variante\',this.value)" style="' + chico + ';margin-top:8px"><option value="">— Elegí la variante —</option>' + p.variantes.map(v=>'<option value="' + escH(v) + '"' + (v===f.variante?' selected':'') + '>' + escH(v) + '</option>').join('') + '</select>' : '')
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;align-items:end">'
       + '<label style="font-size:11.5px;color:var(--text3)">Unidades<input id="ia-q-' + n + '" type="number" inputmode="decimal" step="any" value="' + (f.qty||'') + '" onfocus="this.select()" oninput="iaCampo(' + n + ',\'qty\',this.value)" onchange="_iaPintarLuego(' + n + ')" style="' + chico + '"></label>'
@@ -10160,6 +10165,7 @@ function iaCampo(n, campo, valor) {
   if(campo === 'cost') f.costMano = f.cost > 0;
   else if(!f.costMano && f.sub > 0 && f.qty > 0) { f.cost = _iaR2(f.sub / f.qty); const c = document.getElementById('ia-p-' + n); if(c) c.value = f.cost; }
   if(f.prodId) { f.seguro = true; f.duda = ''; }
+  else if(f.nuevo) _iaNuevoPinta(n);
   const t = document.getElementById('ia-t-' + n), pie = document.getElementById('ia-pie');
   if(t) t.textContent = _iaPlata(f.qty * f.cost);
   if(pie) pie.innerHTML = _iaPieHtml();
@@ -10341,9 +10347,10 @@ function _iaCompItems(o) {
   });
   o.sobra.filter(si).forEach(function(e){ fuera.add(e.n); });
   const nuevos = o.falta.filter(si).map(function(e) {
-    const p = S.products.find(function(x){ return x.id === e.f.prodId; }), i = { prodId: p ? p.id : null, name: p ? p.name + (e.f.variante ? ' (' + e.f.variante + ')' : '') : e.f.texto, qty: e.f.qty, cost: e.f.cost, txtProv: e.f.texto, codProv: e.f.codigo || '' };
+    const p = S.products.find(function(x){ return x.id === e.f.prodId; }), i = { prodId: p ? p.id : null, name: p ? p.name + (e.f.variante ? ' (' + e.f.variante + ')' : '') : _iaNuevoNombre(e.f), qty: e.f.qty, cost: e.f.cost, txtProv: e.f.texto, codProv: e.f.codigo || '' };
     if(e.f.variante) i.variante = e.f.variante;
     if(e.f.cf > 0) i.cantFact = e.f.cf;
+    if(!p && _iaNuevoVenta(e.f)) i.venta = e.f.venta;
     return i;
   });
   return { items: L.filter(function(_, n){ return !fuera.has(n); }).concat(nuevos), nuevos: nuevos };
@@ -10377,7 +10384,7 @@ function iaCompVer() {
   h += sec('Está en la factura y no lo cargaste', o.falta.map(function(e) {
     const p = S.products.find(function(x){ return x.id === e.f.prodId; }), vs = (p && p.variantes) || [];
     return caja(e, gris(e.f.texto) + tit(p ? p.name : e.f.nuevo ? 'Producto nuevo' : 'No reconocí el producto', p || e.f.nuevo ? otro(e.n, 'Cambiar') : '')
-      + linea('Factura', e.f.qty, e.f.cost, false, false) + duda(e.f)
+      + linea('Factura', e.f.qty, e.f.cost, false, false) + duda(e.f) + (!p && e.f.nuevo ? _iaNuevoHtml(e.n) : '')
       + (vs.length ? '<select onchange="iaCampo(' + e.n + ',\'variante\',this.value)" style="width:100%;height:42px;margin-top:8px;border:1.5px solid var(--border);border-radius:10px;background:#fff;font-size:15px;font-weight:700;color:var(--accent);padding:0 8px;font-family:inherit"><option value="">— Elegí la variante —</option>' + vs.map(function(v){ return '<option value="' + escH(v) + '"' + (v === e.f.variante ? ' selected' : '') + '>' + escH(v) + '</option>'; }).join('') + '</select>' : '')
       + '<div style="display:flex;gap:8px;margin-top:10px">'
       + (p || e.f.nuevo ? '<button data-k="' + escH(e.k) + '" onclick="iaCompDec(this.dataset.k,\'si\')" style="' + bt + (_ia.dec[e.k] === 'si' ? 'background:var(--accent);border:1px solid var(--accent);color:#fff">✓ ' : 'background:#fff;border:1px solid var(--border);color:var(--accent)">') + 'Agregar</button>'
@@ -10421,7 +10428,13 @@ function iaCompGuardar() {
   if(!r.items.length) { toast('La compra quedaría sin productos. Si está mal, borrala desde la lista.'); return; }
   const preg = !c.draft && r.nuevos.length ? _vencAntesCompra(r.nuevos) : [];
   let creo = 0;
-  r.nuevos.forEach(function(i){ if(!i.prodId && !c.draft) { i.prodId = _prodDesdeItem(i.name, i.cost, 0).id; creo++; } });
+  r.nuevos.forEach(function(i) {
+    if(!i.prodId && !c.draft) {
+      const ya = S.products.find(function(p){ return String(p.name || '').trim().toLowerCase() === i.name.trim().toLowerCase() && !(p.variantes || []).length; });
+      if(ya) i.prodId = ya.id; else { i.prodId = _prodDesdeItem(i.name, i.cost, i.venta || 0).id; creo++; }
+    }
+    delete i.venta;
+  });
   c.items = r.items; if(n) c.total = _iaTotalDe(r.items);
   // Si estaba pagada entera, sigue pagada entera (igual que al editarla)
   if(n && estaba) c.pagado = c.total;
@@ -10483,6 +10496,39 @@ function iaElegir(n, prodId) {
   const d = document.getElementById('ia-buscar'); if(d) d.remove();
   iaRevisar();
 }
+// ===== 4.22.91: producto nuevo desde la foto: nombre, % y precio de venta =====
+// f.nombre, f.venta, f.pct (solo si se puso el %: si cambia el costo, el precio se recalcula)
+function _iaNuevoNombre(f) { return String(f.nombre == null ? f.texto : f.nombre).trim().replace(/\s+/g, ' ') || f.texto; }
+function _iaNuevoVenta(f) { if(f.pct > 0 && f.cost > 0) f.venta = Math.round(f.cost * (1 + f.pct / 100)); return f.venta > 0 ? f.venta : 0; }
+function _iaNuevoIgual(f) { const t = _iaNuevoNombre(f).toLowerCase(); return S.products.find(function(p){ return String(p.name || '').trim().replace(/\s+/g, ' ').toLowerCase() === t; }); }
+function _iaNuevoPct(f) { return f.venta > 0 && f.cost > 0 ? Math.round((f.venta / f.cost - 1) * 1000) / 10 : ''; }
+function _iaNuevoRes(n) {
+  const f = _ia.filas[n], ig = _iaNuevoIgual(f), v = _iaNuevoVenta(f);
+  return (ig ? '<div style="color:#b91c1c;font-weight:700;margin-bottom:6px">Ya tenés un producto con ese nombre. <button data-id="' + escH(ig.id) + '" onclick="iaElegir(' + n + ',this.dataset.id)" style="border:1px solid #b91c1c;background:#fff;color:#b91c1c;border-radius:8px;padding:7px 10px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit">Usar ese</button></div>' : '')
+    + (v > 0 && f.cost > 0 ? '<span style="font-weight:700;color:' + _cpColor(v, f.cost) + '">' + _margenTxt(v, f.cost) + '</span>' : '<span style="color:var(--text3)">Si no ponés precio, lo completás después en la ficha.</span>');
+}
+function _iaNuevoHtml(n) {
+  const f = _ia.filas[n], v = _iaNuevoVenta(f), inp = 'width:100%;box-sizing:border-box;height:42px;padding:0 10px;font-size:16px;font-weight:700;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:var(--accent);font-family:Inter,sans-serif;', l = 'font-size:11.5px;color:var(--text3)';
+  return '<div style="margin-top:8px"><label style="' + l + '">Nombre del producto nuevo<input id="ia-nn-' + n + '" type="text" autocomplete="off" value="' + escH(f.nombre == null ? f.texto : f.nombre) + '" oninput="iaNuevoCampo(' + n + ',\'nombre\',this.value)" style="' + inp + '"></label>'
+    + '<div style="display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:8px"><label style="' + l + '">% de ganancia<input id="ia-np-' + n + '" type="number" inputmode="decimal" step="any" value="' + (f.pct > 0 ? f.pct : _iaNuevoPct(f)) + '" onfocus="this.select()" oninput="iaNuevoCampo(' + n + ',\'pct\',this.value)" style="' + inp + 'text-align:center"></label>'
+    + '<label style="' + l + '">Precio de venta (opcional)<input id="ia-nv-' + n + '" type="number" inputmode="decimal" step="any" value="' + (v || '') + '" onfocus="this.select()" oninput="iaNuevoCampo(' + n + ',\'venta\',this.value)" style="' + inp + 'text-align:center"></label></div>'
+    + '<div id="ia-nr-' + n + '" style="font-size:13px;margin-top:6px">' + _iaNuevoRes(n) + '</div></div>';
+}
+function iaNuevoCampo(n, campo, valor) {
+  const f = _ia && _ia.filas[n]; if(!f) return;
+  _ia.tocado = true; f.toc = true;
+  if(campo === 'nombre') f.nombre = valor;
+  else if(campo === 'pct') { f.pct = parseFloat(valor) || 0; if(!(f.pct > 0)) f.venta = 0; }
+  else { f.venta = parseFloat(valor) || 0; f.pct = 0; }
+  _iaNuevoPinta(n, campo);
+}
+function _iaNuevoPinta(n, escribe) {
+  const f = _ia.filas[n], r = document.getElementById('ia-nr-' + n); if(!r) return;
+  const v = _iaNuevoVenta(f);
+  if(escribe !== 'venta') document.getElementById('ia-nv-' + n).value = v || '';
+  if(escribe !== 'pct') document.getElementById('ia-np-' + n).value = f.pct > 0 ? f.pct : _iaNuevoPct(f);
+  r.innerHTML = _iaNuevoRes(n);
+}
 // 4.22.90: lleva al renglon que falta y dice que le falta
 function _iaMarcarFalta(f) {
   const n = _ia.filas.indexOf(f), p = S.products.find(function(x){ return x.id === f.prodId; }), el = document.getElementById('ia-f-' + n);
@@ -10507,7 +10553,7 @@ function iaPasar() {
     const key = f.prodId ? (f.variante ? f.prodId + '|||' + f.variante : f.prodId) : 'LIBRE-' + n + '-' + Date.now();
     const g = grupos.get(key);
     if(g) { g.cost = Math.round((g.qty*g.cost + f.qty*f.cost) / (g.qty+f.qty) * 100) / 100; g.qty = Math.round((g.qty+f.qty)*1000)/1000; g.cantFact = g.cantFact > 0 && f.cf > 0 ? g.cantFact + f.cf : 0; }
-    else grupos.set(key, { qty: f.qty, cost: f.cost, txtProv: f.texto, codProv: f.codigo, cantFact: f.cf || 0, prodId: f.prodId, variante: f.variante, nombre: f.texto });
+    else grupos.set(key, { qty: f.qty, cost: f.cost, txtProv: f.texto, codProv: f.codigo, cantFact: f.cf || 0, prodId: f.prodId, variante: f.variante, nombre: f.prodId ? f.texto : _iaNuevoNombre(f), venta: f.prodId ? 0 : _iaNuevoVenta(f) });
   });
   const datos = _ia;
   if(!datos.otroProv) { _iaAprenderProveedor(datos.provId, datos.datos); try{ _iaDescAprender(); }catch(e){ console.warn(e); } }
@@ -10516,6 +10562,7 @@ function iaPasar() {
       const p = S.products.find(x=>x.id===g.prodId);
       const it = { prodId: g.prodId || null, name: p ? p.name + (g.variante ? ' (' + g.variante + ')' : '') : g.nombre, qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv, cantFact: g.cantFact || 0 };
       if(g.variante) it.variante = g.variante;
+      if(!g.prodId && g.venta) it.venta = g.venta;
       return it;
     });
     window._facturaFotoLista = datos.foto;
@@ -10531,7 +10578,7 @@ function iaPasar() {
   document.getElementById('nc-prov-search').value = datos.provNombre;
   grupos.forEach((g,key) => {
     ncItems[key] = { qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv, cantFact: g.cantFact || 0 };
-    if(!g.prodId) ncItems[key].nombre = g.nombre;
+    if(!g.prodId) { ncItems[key].nombre = g.nombre; if(g.venta) ncItems[key].venta = g.venta; }
   });
   window._facturaFotoNC = datos.foto;
   const prev = document.getElementById('nc-factura-preview');
@@ -12619,8 +12666,10 @@ function margenRender() {
     if(_margenVerOk) {
       h += '<div style="display:flex;margin-top:10px"><button data-id="' + id + '" onclick="margenOk(this.dataset.id,false)" style="' + bt + 'background:var(--surface2);border:1px solid var(--border);color:var(--accent)">Volver a avisar</button></div>';
     } else if(_margenEdit === p.id) {
-      h += '<div style="display:flex;gap:8px;margin-top:10px"><label style="flex:1;font-size:12px;color:var(--text3)">Precio de venta<input id="mg-p" type="number" inputmode="decimal" step="any" value="' + (p.price||'') + '" onfocus="this.select()" oninput="margenCalc()" style="' + inp + '"></label>'
-        + (may > 0 ? '<label style="flex:1;font-size:12px;color:var(--text3)">Mayorista<input id="mg-w" type="number" inputmode="decimal" step="any" value="' + may + '" onfocus="this.select()" oninput="margenCalc()" style="' + inp + '"></label>' : '') + '</div>'
+      const par = function(t, id, v2){ return '<div style="display:grid;grid-template-columns:1fr 1.5fr;gap:8px;margin-top:10px"><label style="font-size:12px;color:var(--text3)">% de ganancia<input id="' + id + 'c" type="number" inputmode="decimal" step="any" value="' + _margenDePrecio(v2, rc) + '" onfocus="this.select()" oninput="margenPct(\'' + id + '\')" style="' + inp + '"></label>'
+        + '<label style="font-size:12px;color:var(--text3)">' + t + '<input id="' + id + '" type="number" inputmode="decimal" step="any" value="' + (v2||'') + '" onfocus="this.select()" oninput="margenPrecio(\'' + id + '\')" style="' + inp + '"></label></div>'; };
+      h += par('Precio de venta', 'mg-p', Number(p.price)||0) + (may > 0 ? par('Precio mayorista', 'mg-w', may) : '')
+        + (cp && Math.abs(cp.ref - uc) > uc * .002 ? '<div style="font-size:12.5px;color:var(--text3);margin-top:6px">El % se calcula sobre el costo más alto de los dos: $' + _margenNum(rc) + '.</div>' : '')
         + '<div id="mg-res" style="font-size:13px;font-weight:700;margin-top:8px"></div>'
         + '<div style="display:flex;gap:8px;margin-top:10px"><button onclick="_margenEdit=\'\';margenRender()" style="' + bt + 'background:transparent;border:1px solid var(--border);color:var(--text3)">Cancelar</button>'
         + '<button onclick="margenGuardar()" style="' + bt + 'background:var(--accent);border:none;color:#fff">Guardar precio</button></div>';
@@ -12646,6 +12695,19 @@ function _margenLeer() {
   const p = S.products.find(function(x){ return x.id === _margenEdit; }); if(!p) return null;
   const w = document.getElementById('mg-w');
   return { p: p, price: parseFloat((document.getElementById('mg-p')||{}).value) || 0, may: w ? (parseFloat(w.value) || 0) : (Number(p.wholesalePrice)||0) };
+}
+// 4.22.91: % <-> precio, sobre el costo de la alerta
+function _margenDePrecio(v, c) { return v > 0 && c > 0 ? Math.round((v / c - 1) * 1000) / 10 : ''; }
+function margenPct(id) {
+  const d = _margenLeer(); if(!d) return;
+  const x = parseFloat(document.getElementById(id + 'c').value), c = _mgCosto(d.p);
+  if(!isNaN(x) && c > 0) document.getElementById(id).value = Math.round(c * (1 + x / 100));
+  margenCalc();
+}
+function margenPrecio(id) {
+  const d = _margenLeer(); if(!d) return;
+  document.getElementById(id + 'c').value = _margenDePrecio(parseFloat(document.getElementById(id).value) || 0, _mgCosto(d.p));
+  margenCalc();
 }
 function margenCalc() {
   const el = document.getElementById('mg-res'), d = _margenLeer(); if(!el || !d) return;
@@ -17187,7 +17249,8 @@ function listaEjecutarCompra() {
     const nom = String(it.name||'').trim().toLowerCase();
     let pr = S.products.find(function(x){ return String(x.name||'').trim().toLowerCase() === nom; });
     if(pr && (pr.variantes||[]).length) return;
-    if(!pr) { pr = _prodDesdeItem(it.name, it.cost||0, 0); _iaNuevos++; }
+    if(!pr) { pr = _prodDesdeItem(it.name, it.cost||0, it.venta||0); _iaNuevos++; }
+    delete it.venta;
     it.prodId = pr.id;
   });
   const total = compItems.reduce(function(s,i){ return s+i.qty*(i.cost||0); },0);
