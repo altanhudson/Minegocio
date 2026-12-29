@@ -1322,7 +1322,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
 .ac-item:last-child{border-bottom:none}
 .ac-item:active{background:var(--surface2)}
 .ac-hl{color:var(--accent)}
-.toast{position:fixed;bottom:calc(var(--nav-h) + 12px);left:16px;right:16px;z-index:50;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--rs);padding:14px 16px;font-size:14px;font-weight:500;transform:translateY(calc(100% + var(--nav-h) + 24px));transition:transform .3s;pointer-events:none}
+.toast{position:fixed;bottom:calc(var(--nav-h) + 12px);left:16px;right:16px;z-index:100010;pointer-events:none;background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--accent);border-radius:var(--rs);padding:14px 16px;font-size:14px;font-weight:500;transform:translateY(calc(100% + var(--nav-h) + 24px));transition:transform .3s;pointer-events:none}
 .toast.show{transform:translateY(0)}
 .img-full{position:fixed;inset:0;z-index:300;background:#000;display:none;align-items:center;justify-content:center}
 .img-full.open{display:flex}
@@ -4739,6 +4739,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.90', f:'29/12/2026', t:[
+    'Ingreso con foto: si falta completar algo, "Pasar a la compra" te lleva a ese renglón y lo marca en rojo.',
+    'Arreglado: los avisos cortos de abajo quedaban tapados por algunas pantallas y no se veían.',
+  ]},
   {v:'4.22.89', f:'29/12/2026', t:[
     'Bajo margen y ficha: más claro. Dos renglones, siempre iguales: cuánto ganás con la última compra (y dónde fue) y cuánto con el promedio de 30 días.',
     'Ya no avisa porque un proveedor aumentó: solo si con tu último costo o con el promedio ganás menos que el límite de Configuración.',
@@ -10166,7 +10170,7 @@ function _iaPintarLuego(n) {
   setTimeout(function(){
     const el = document.getElementById('ia-f-' + n), f = _ia && _ia === esta && _ia.filas && _ia.filas[n]; if(!el || !f) return;
     const av = f.casa ? [] : _iaAvisos(f), col = _iaColor(f, av);
-    el.style.borderColor = col[0]; el.style.background = col[1];
+    el.style.borderColor = col[0]; el.style.background = col[1]; el.style.boxShadow = '';
     document.getElementById('ia-ok-' + n).textContent = !f.casa && !av.length ? '✓ ' : '';
     document.getElementById('ia-n-' + n).textContent = _iaNota(f);
     document.getElementById('ia-a-' + n).textContent = av.join(' ');
@@ -10479,12 +10483,23 @@ function iaElegir(n, prodId) {
   const d = document.getElementById('ia-buscar'); if(d) d.remove();
   iaRevisar();
 }
+// 4.22.90: lleva al renglon que falta y dice que le falta
+function _iaMarcarFalta(f) {
+  const n = _ia.filas.indexOf(f), p = S.products.find(function(x){ return x.id === f.prodId; }), el = document.getElementById('ia-f-' + n);
+  const q = !p && !f.nuevo ? 'Tocá Elegir y buscá el producto' : p && (p.variantes||[]).length && !f.variante ? 'Elegí la variante' : !(f.qty > 0) ? 'Poné las unidades' : 'Poné el costo';
+  if(el) {
+    el.style.borderColor = '#dc2626'; el.style.background = '#fef2f2'; el.style.boxShadow = '0 0 0 2px #dc2626';
+    const a = document.getElementById('ia-a-' + n); if(a) a.innerHTML = '<b style="color:#b91c1c">⚠️ ' + q + ', o tildá Para casa.</b>';
+    el.scrollIntoView({ block: 'center' });
+  }
+  toast('⚠️ Falta completar: ' + (p ? p.name : f.texto).slice(0, 40));
+}
 function iaPasar() {
   if(!_ia) return;
   const usados = _ia.filas.filter(f=>!f.casa);
   if(!usados.length) { toast('No hay renglones para cargar'); return; }
   const mal = usados.find(f => { const p = S.products.find(x=>x.id===f.prodId); return (!p && !f.nuevo) || (p && (p.variantes||[]).length && !f.variante) || !(f.qty > 0) || !(f.cost > 0); });
-  if(mal) { toast('Completá "' + mal.texto.slice(0,30) + '" o marcalo para casa'); return; }
+  if(mal) { _iaMarcarFalta(mal); return; }
   { const c = _iaCuenta(); if(!c.ok && !confirm(_ia.total > 0 ? 'Los renglones suman ' + _iaPlata(c.car + c.casa) + (_ia.pago ? ' y con el descuento tendría que dar ' : ' y la factura dice ') + _iaPlata(_ia.total) + '. ¿Pasar igual?' : 'No pude leer el total de la factura. ¿Pasar igual?')) return; }
   // Renglones del mismo producto se juntan (costo promedio)
   const grupos = new Map();
