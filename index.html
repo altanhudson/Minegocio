@@ -4738,6 +4738,13 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.86', f:'28/12/2026', t:[
+    'Ingreso con foto: si el proveedor cuenta distinto que vos (2 bultos que para vos son 40 unidades), la app se da cuenta por tu último costo. Y si lo corregís, se acuerda para la próxima.',
+    'Al cambiar las unidades, el costo se calcula solo con el importe de la factura.',
+    'Los productos que coinciden bien se ven en verde; en amarillo, los que hay que mirar.',
+    'Factura de varias hojas: botón "+ Agregar otra hoja" para que quede todo en una sola compra.',
+    'Podés cargar dos facturas seguidas sin esperar a que termine de subir la foto de la primera.',
+  ]},
   {v:'4.22.85', f:'28/12/2026', t:[
     'Ficha del producto: fecha de vencimiento (opcional) y la opción de mostrarla en la tienda. Si la prendés, el cliente la ve en el producto y en su pedido.',
     'Inicio: aviso de productos por vencer. Desde ahí los ponés en oferta con la fecha visible, y cuando se termina el stock la oferta se saca sola y vuelve el precio normal. Los días de aviso se cambian en Configuración → Productos.',
@@ -6843,9 +6850,8 @@ function _subirFacturaSiHay(blob, provId, compraId, destino, intento) {
       try{ _markDirty('compras', compraId); }catch(e){}
       save(['compras']);
     }
-    if(destino==='nc') window._facturaFotoNC = null;
-    else if(destino==='lista') window._facturaFotoLista = null;
-    else window._facturaFotoCP = null;
+    // 4.22.86: solo si sigue siendo esta foto (puede haber otra de la compra siguiente esperando)
+    ['_facturaFotoNC','_facturaFotoLista','_facturaFotoCP'].forEach(function(k){ if(window[k] === blob) window[k] = null; });
     // Refrescar la lista: sin esto el icono seguia mostrando la camarita (datos
     // viejos en pantalla) aunque la foto ya estuviera guardada, y daba la
     // impresion de que habia fallado — llevando a subirla una y otra vez.
@@ -9764,11 +9770,27 @@ function _iaCatalogo(provId) {
 function _iaRecordado(provId, codigo, texto) {
   const t = _iaClave(texto);
   const comps = S.compras.filter(c=>c.provId===provId && !c.draft).sort((a,b)=>String(b.date).localeCompare(String(a.date)) || (b.ts||0)-(a.ts||0));
+  let rec = null;
   for(const c of comps) for(const it of (c.items||[])) {
-    if(!it.prodId || !it.txtProv) continue;
-    if(t && _iaClave(it.txtProv) === t) return { prodId: it.prodId, variante: it.variante || '' };
+    if(!it.prodId || !it.txtProv || !t || _iaClave(it.txtProv) !== t) continue;
+    if(!rec) rec = { prodId: it.prodId, variante: it.variante || '', x: 0 };
+    if(it.prodId !== rec.prodId) continue;
+    // 4.22.86: cuantas unidades tuyas son cada una de la factura
+    const x = it.cantFact > 0 ? it.qty / it.cantFact : 0;
+    if(x > 0 && (Math.abs(x - Math.round(x)) < 1e-6 || Math.abs(1/x - Math.round(1/x)) < 1e-6)) { rec.x = x; return rec; }
   }
-  return null;
+  return rec;
+}
+// 4.22.86: unidades que entran. Primero lo que ya confirmaste; si no, lo que da tu ultimo costo cuando lo leido no cierra.
+function _iaUnidades(i, p, variante, rec, sub) {
+  const cf = +i.cantidadFactura || 0, q = +i.unidades || 0;
+  const antes = p ? (_ultimoCostoProveedor(p.id, _ia.provId, variante) ?? (Number(p.cost) || 0)) : 0;
+  const bien = function(n){ return n > 0 && (!(antes > 0) || (sub/n/antes < 1.4 && sub/n/antes > .7)); };
+  if(rec && p && rec.prodId === p.id && rec.x > 0 && cf > 0) { const n = Math.round(cf * rec.x * 1000) / 1000; if(bien(n) || !bien(q)) return { qty: n, por: 'recordado', antes: antes }; }
+  if(bien(q) || !(antes > 0) || !(sub > 0) || !(cf > 0)) return { qty: q, por: '', antes: antes };
+  const k = Math.round(sub / antes);
+  if(k >= 1 && k !== q && (k % cf === 0 || cf % k === 0) && Math.abs(k * antes - sub) <= Math.max(sub * .002, k * .006)) return { qty: k, por: 'costo', antes: antes };
+  return { qty: q, por: '', antes: antes };
 }
 async function iaLeer() {
   const esta = _ia;
@@ -9800,7 +9822,8 @@ async function iaLeer() {
       + '<button onclick="iaLeer()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff">Probar otra vez</button>' + _IA_CANCELAR);
   }
 }
-function _iaArmar(d) {
+function _iaR2(n) { return Math.round(n * 100) / 100; }
+function _iaArmar(d, previas) {
   const items = (d && d.items) || [];
   const suma = items.reduce((s,i)=>s+(+i.subtotal||0),0);
   const ajuste = +d.ajustesPie || 0, total = +d.total || 0;
@@ -9809,24 +9832,56 @@ function _iaArmar(d) {
   const factor = (coincide && suma > 0) ? (suma + ajuste) / suma : 1;
   _ia.total = total; _ia.suma = suma; _ia.coincide = coincide; _ia.factor = factor;
   const indice = _iaIndice();
-  _ia.filas = items.map(i => {
+  _ia.filas = items.map((i, n) => {
+    const sub = (+i.subtotal||0) * factor;
+    // al agregar otra hoja, lo que ya corregiste queda como estaba
+    const pre = previas && previas[n];
+    if(pre && pre.toc) { pre.sub = sub; if(!pre.costMano && pre.qty > 0) pre.cost = _iaR2(sub / pre.qty); return pre; }
     let duda = String(i.duda||'');
     let p = S.products.find(x=>x.id===i.productoId), variante = String(i.variante||''), seguro = !!i.seguro;
     const rec = _iaRecordado(_ia.provId, i.codigo, i.texto);
     if(rec) { const pr = S.products.find(x=>x.id===rec.prodId); if(pr) { if(!p || p.id !== pr.id) variante = rec.variante; else variante = variante || rec.variante; p = pr; } }
     if(!p) {
-      const pr = _iaParecido(i.texto, +i.unidades > 0 ? (+i.subtotal||0) * factor / +i.unidades : 0, _ia.provId, indice);
+      const pr = _iaParecido(i.texto, +i.unidades > 0 ? sub / +i.unidades : 0, _ia.provId, indice);
       if(pr) { p = pr; seguro = false; duda = 'Lo asocié por el nombre y el precio: fijate que sea este.'; }
     }
     if(p && (p.variantes||[]).length) variante = p.variantes.find(v=>_iaNorm(v)===_iaNorm(variante)) || _iaVarianteDe(p, i.texto);
     else variante = '';
-    const qty = +i.unidades || 0;
-    const cost = qty > 0 ? Math.round((+i.subtotal||0) * factor / qty * 100) / 100 : 0;
-    let nota = '';
-    if((+i.unidadesPorBulto||1) > 1 && qty > (+i.cantidadFactura||0)) nota = i.cantidadFactura + (+i.cantidadFactura === 1 ? ' bulto de ' : ' bultos de ') + i.unidadesPorBulto + ' = ' + qty + ' unidades';
-    return { texto: String(i.texto||''), codigo: String(i.codigo||''), prodId: p ? p.id : '', variante, qty, cost, duda, seguro, nota, casa: false, nuevo: false };
+    const u = _iaUnidades(i, p, variante, rec, sub), qty = u.qty, cf = +i.cantidadFactura || 0;
+    const cost = qty > 0 ? _iaR2(sub / qty) : 0;
+    const igual = u.antes > 0 && Math.abs(cost - u.antes) / u.antes <= .005;
+    if(u.por === 'costo') { seguro = false; duda = 'La factura dice ' + cf + ' y lo pasé a ' + qty + ' unidades, que da tu último costo. Fijate que esté bien.'; }
+    // ya lo confirmaste antes y el costo (o las unidades) coincide: no hace falta volver a preguntar
+    else if(rec && p && rec.prodId === p.id && (igual || (u.por === 'recordado' && qty !== (+i.unidades||0)))) { seguro = true; duda = ''; }
+    if(i.repe) { seguro = false; duda = '¿Está repetido? También figura en la otra hoja.'; }
+    return { texto: String(i.texto||''), codigo: String(i.codigo||''), prodId: p ? p.id : '', variante, qty, cost, duda, seguro, cf, sub, casa: false, nuevo: false };
   });
 }
+function _iaNota(f) {
+  const x = f.cf > 0 ? f.qty / f.cf : 0;
+  return x > 1 && Math.abs(x - Math.round(x)) < 1e-6 ? f.cf + (f.cf === 1 ? ' bulto de ' : ' bultos de ') + Math.round(x) + ' = ' + f.qty + ' unidades' : '';
+}
+// Lo que se va a cargar contra el total de la factura (con la tolerancia del redondeo de los costos)
+function _iaCuenta() {
+  let car = 0, casa = 0, tol = 1;
+  _ia.filas.forEach(function(f){ const t = f.qty * f.cost; if(f.casa) casa += t; else car += t; tol += f.qty * .005; });
+  return { car: car, casa: casa, ok: _ia.total > 0 && Math.abs(car + casa - _ia.total) <= tol };
+}
+function _iaCabHtml() {
+  const c = _iaCuenta(), b = function(bg, col, t){ return '<div style="background:' + bg + ';color:' + col + ';padding:10px 16px;font-size:14px;font-weight:700">' + t + '</div>'; };
+  if(c.ok) return b('#d9f5ee', '#0b5f56', '✓ La suma da el total de la factura: ' + _iaPlata(_ia.total));
+  if(!(_ia.total > 0)) return b('#fee2e2', '#991b1b', '⚠️ No pude leer el total. Los renglones suman ' + _iaPlata(c.car + c.casa) + '. Revisá contra el papel.');
+  return b('#fee2e2', '#991b1b', '⚠️ No coincide: los renglones suman ' + _iaPlata(c.car + c.casa) + ' y la factura dice ' + _iaPlata(_ia.total) + '. Revisá contra el papel.');
+}
+function _iaPieHtml() {
+  const c = _iaCuenta();
+  return '<span>A cargar: <b>' + _iaPlata(c.car) + '</b></span>' + (c.casa ? '<span>Para casa: <b>' + _iaPlata(c.casa) + '</b></span>' : '');
+}
+function _iaSubHtml() {
+  const mirar = _ia.filas.filter(function(f){ return !f.casa && _iaAvisos(f).length; }).length;
+  return (_ia.provPor ? 'Proveedor ' + escH(_ia.provPor) : 'Leído de la foto') + ' · ' + _ia.filas.length + ' renglones' + (mirar ? ' · <b style="color:#8a4b00">' + mirar + ' para mirar</b>' : ' · <b style="color:#0b7a5a">✓ todo bien</b>');
+}
+function _iaColor(f, av) { return f.casa ? ['var(--border)', 'var(--surface)'] : av.length ? ['#e0a82e', '#fff4d6'] : ['#3bb58f', '#e3f7ee']; }
 function _iaAvisos(f) {
   const av = [];
   const p = S.products.find(x=>x.id===f.prodId);
@@ -9850,26 +9905,25 @@ function iaRevisar() {
   const ov = _iaOv();
   const viejo = document.getElementById('ia-scroll'); const y = viejo ? viejo.scrollTop : 0;
   ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;flex-direction:column';
-  const cab = _ia.coincide
-    ? '<div style="background:#d9f5ee;color:#0b5f56;padding:10px 16px;font-size:14px;font-weight:700">✓ La suma da el total de la factura: ' + _iaPlata(_ia.total) + '</div>'
-    : '<div style="background:#fee2e2;color:#991b1b;padding:10px 16px;font-size:14px;font-weight:700">⚠️ No coincide: los renglones suman ' + _iaPlata(_ia.suma) + ' y el total leído es ' + _iaPlata(_ia.total) + '. Revisá contra el papel.</div>';
+  _ia.hojaPend = null;
+  const cab = '<div id="ia-cab">' + _iaCabHtml() + '</div>';
   const chico = 'width:100%;box-sizing:border-box;height:40px;padding:0 8px;text-align:center;font-size:16px;font-weight:700;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:var(--accent);font-family:Inter,sans-serif';
   const otro = _ia.otroProv ? '<div style="background:#fff4d6;color:#8a4b00;padding:10px 16px;font-size:13.5px;font-weight:700">⚠️ La factura parece de ' + escH(_ia.otroProv) + '. Fijate antes de seguir.</div>' : '';
   const filas = _ia.filas.map((f,n) => {
     const p = S.products.find(x=>x.id===f.prodId);
-    const av = f.casa ? [] : _iaAvisos(f);
+    const av = f.casa ? [] : _iaAvisos(f), col = _iaColor(f, av);
     const nombre = p ? p.name : (f.nuevo ? 'Producto nuevo: ' + f.texto : 'Sin producto');
-    return '<div style="border:1px solid ' + (av.length ? '#e0a82e' : 'var(--border)') + ';background:' + (av.length ? '#fff4d6' : 'var(--surface)') + ';border-radius:14px;padding:12px;margin-bottom:10px;' + (f.casa ? 'opacity:.55' : '') + '">'
+    return '<div id="ia-f-' + n + '" style="border:1px solid ' + col[0] + ';background:' + col[1] + ';border-radius:14px;padding:12px;margin-bottom:10px;' + (f.casa ? 'opacity:.55' : '') + '">'
       + '<div style="font-size:12px;color:var(--text3)">Factura: ' + escH(f.texto) + '</div>'
-      + '<div style="display:flex;gap:8px;align-items:center;margin-top:4px"><div style="flex:1;font-weight:700;font-size:15px">' + escH(nombre) + '</div>'
+      + '<div style="display:flex;gap:8px;align-items:center;margin-top:4px"><div style="flex:1;font-weight:700;font-size:15px"><span id="ia-ok-' + n + '" style="color:#0b7a5a">' + (!f.casa && !av.length ? '✓ ' : '') + '</span>' + escH(nombre) + '</div>'
       + '<button onclick="iaBuscar(' + n + ')" style="border:1px solid var(--border);background:#fff;border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--accent)">' + (p ? 'Cambiar' : 'Elegir') + '</button></div>'
       + (p && (p.variantes||[]).length ? '<select onchange="iaCampo(' + n + ',\'variante\',this.value)" style="' + chico + ';margin-top:8px"><option value="">— Elegí la variante —</option>' + p.variantes.map(v=>'<option value="' + escH(v) + '"' + (v===f.variante?' selected':'') + '>' + escH(v) + '</option>').join('') + '</select>' : '')
       + '<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:8px;align-items:end">'
-      + '<label style="font-size:11.5px;color:var(--text3)">Unidades<input type="number" inputmode="decimal" step="0.1" value="' + (f.qty||'') + '" onfocus="this.select()" onchange="iaCampo(' + n + ',\'qty\',this.value)" style="' + chico + '"></label>'
-      + '<label style="font-size:11.5px;color:var(--text3)">Costo c/u<input type="number" inputmode="decimal" step="0.01" value="' + (f.cost||'') + '" onfocus="this.select()" onchange="iaCampo(' + n + ',\'cost\',this.value)" style="' + chico + '"></label>'
-      + '<div style="text-align:right;font-weight:800;font-size:15px;padding-bottom:10px">' + _iaPlata(f.qty*f.cost) + '</div></div>'
-      + (f.nota ? '<div style="font-size:12.5px;color:var(--text3);margin-top:4px">' + escH(f.nota) + '</div>' : '')
-      + (av.length ? '<div style="font-size:13px;color:#8a4b00;margin-top:6px">' + av.map(escH).join(' ') + '</div>' : '')
+      + '<label style="font-size:11.5px;color:var(--text3)">Unidades<input id="ia-q-' + n + '" type="number" inputmode="decimal" step="any" value="' + (f.qty||'') + '" onfocus="this.select()" oninput="iaCampo(' + n + ',\'qty\',this.value)" onchange="_iaPintarLuego(' + n + ')" style="' + chico + '"></label>'
+      + '<label style="font-size:11.5px;color:var(--text3)">Costo c/u<input id="ia-p-' + n + '" type="number" inputmode="decimal" step="any" value="' + (f.cost||'') + '" onfocus="this.select()" oninput="iaCampo(' + n + ',\'cost\',this.value)" onchange="_iaPintarLuego(' + n + ')" style="' + chico + '"></label>'
+      + '<div id="ia-t-' + n + '" style="text-align:right;font-weight:800;font-size:15px;padding-bottom:10px">' + _iaPlata(f.qty*f.cost) + '</div></div>'
+      + '<div id="ia-n-' + n + '" style="font-size:12.5px;color:var(--text3);margin-top:4px">' + escH(_iaNota(f)) + '</div>'
+      + '<div id="ia-a-' + n + '" style="font-size:13px;color:#8a4b00;margin-top:6px">' + av.map(escH).join(' ') + '</div>'
       + '<label style="display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text2);margin-top:8px;min-height:32px"><input type="checkbox" ' + (f.casa?'checked':'') + ' onchange="iaCampo(' + n + ',\'casa\',this.checked)" style="width:20px;height:20px">Para casa (no cargar)</label>'
       + '</div>';
   }).join('');
@@ -9878,27 +9932,133 @@ function iaRevisar() {
     const no = (window._listaCompraItems||[]).filter(t=>!_ia.filas.some(f=>f.prodId && f.prodId===t.prodId && (!t.variante || t.variante===f.variante)));
     if(no.length) faltan = '<div style="font-size:13px;color:#8a4b00;background:#fff4d6;border-radius:12px;padding:10px 12px;margin-bottom:10px"><b>Tildados que no están en la factura</b> (no se van a cargar): ' + no.map(t=>escH(t.name)).join(', ') + '.</div>';
   }
-  const usados = _ia.filas.filter(f=>!f.casa);
-  const tot = usados.reduce((s,f)=>s+f.qty*f.cost,0);
-  const casa = _ia.filas.filter(f=>f.casa).reduce((s,f)=>s+f.qty*f.cost,0);
+  const hoja = '<button onclick="iaOtraHoja()" style="' + _IA_ESTILO + ';background:var(--surface);color:var(--accent);border:1.5px dashed var(--accent);font-size:14.5px">📄 + Agregar otra hoja de esta factura</button>';
   ov.innerHTML = '<div style="padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center">'
     + '<button onclick="if(confirm(\'¿Descartar lo leído?\'))iaCerrar()" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:16px;cursor:pointer;color:var(--text)">←</button>'
-    + '<div style="flex:1"><div style="font-size:17px;font-weight:800">' + escH(_ia.provNombre) + (_ia.destino === 'nc' ? ' <button onclick="iaElegirProveedor()" style="background:none;border:none;color:var(--accent2);font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;font-family:inherit;padding:4px">Cambiar</button>' : '') + '</div><div style="font-size:12.5px;color:var(--text3)">' + (_ia.provPor ? 'Proveedor ' + escH(_ia.provPor) : 'Leído de la foto') + ' · ' + _ia.filas.length + ' renglones</div></div>'
+    + '<div style="flex:1"><div style="font-size:17px;font-weight:800">' + escH(_ia.provNombre) + (_ia.destino === 'nc' ? ' <button onclick="iaElegirProveedor()" style="background:none;border:none;color:var(--accent2);font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;font-family:inherit;padding:4px">Cambiar</button>' : '') + '</div><div id="ia-sub" style="font-size:12.5px;color:var(--text3)">' + _iaSubHtml() + '</div></div>'
     + '<button onclick="iaVerFoto()" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text)">Ver foto</button></div>'
     + otro + cab
-    + '<div id="ia-scroll" style="flex:1;overflow-y:auto;padding:12px">' + faltan + filas + '</div>'
+    + '<div id="ia-scroll" style="flex:1;overflow-y:auto;padding:12px">' + faltan + filas + hoja + '</div>'
     + '<div style="padding:10px 16px 14px;background:var(--surface);border-top:1px solid var(--border)">'
-    + '<div style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px"><span>A cargar: <b>' + _iaPlata(tot) + '</b></span>' + (casa ? '<span>Para casa: <b>' + _iaPlata(casa) + '</b></span>' : '') + '</div>'
+    + '<div id="ia-pie" style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px">' + _iaPieHtml() + '</div>'
     + '<button onclick="iaPasar()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff">Pasar a la compra</button></div>';
   const sc = document.getElementById('ia-scroll'); if(sc) sc.scrollTop = y;
 }
 function iaCampo(n, campo, valor) {
   const f = _ia && _ia.filas[n]; if(!f) return;
-  _ia.tocado = true;
-  if(campo === 'casa') f.casa = !!valor;
-  else if(campo === 'variante') f.variante = valor;
-  else f[campo] = parseFloat(valor) || 0;
-  iaRevisar();
+  _ia.tocado = true; f.toc = true;
+  if(campo === 'casa' || campo === 'variante') {
+    if(campo === 'casa') f.casa = !!valor; else f.variante = valor;
+    iaRevisar(); return;
+  }
+  f[campo] = parseFloat(valor) || 0;
+  // 4.22.86: el importe de la factura manda; con las unidades alcanza (salvo que hayas puesto el costo a mano)
+  if(campo === 'cost') f.costMano = f.cost > 0;
+  else if(!f.costMano && f.sub > 0 && f.qty > 0) { f.cost = _iaR2(f.sub / f.qty); const c = document.getElementById('ia-p-' + n); if(c) c.value = f.cost; }
+  if(f.prodId) { f.seguro = true; f.duda = ''; }
+  const t = document.getElementById('ia-t-' + n), pie = document.getElementById('ia-pie');
+  if(t) t.textContent = _iaPlata(f.qty * f.cost);
+  if(pie) pie.innerHTML = _iaPieHtml();
+}
+// Al salir del casillero se actualizan los avisos y colores sin rearmar la pantalla (rearmarla cortaba el toque siguiente)
+function _iaPintarLuego(n) {
+  const esta = _ia;
+  setTimeout(function(){
+    const el = document.getElementById('ia-f-' + n), f = _ia && _ia === esta && _ia.filas && _ia.filas[n]; if(!el || !f) return;
+    const av = f.casa ? [] : _iaAvisos(f), col = _iaColor(f, av);
+    el.style.borderColor = col[0]; el.style.background = col[1];
+    document.getElementById('ia-ok-' + n).textContent = !f.casa && !av.length ? '✓ ' : '';
+    document.getElementById('ia-n-' + n).textContent = _iaNota(f);
+    document.getElementById('ia-a-' + n).textContent = av.join(' ');
+    document.getElementById('ia-cab').innerHTML = _iaCabHtml();
+    document.getElementById('ia-sub').innerHTML = _iaSubHtml();
+  }, 200);
+}
+// ----- Factura de varias hojas -----
+function iaOtraHoja() {
+  if(!_ia || !_ia.filas) return;
+  const label = (texto, camara) => '<label style="' + _IA_ESTILO + ';' + (camara ? 'background:var(--accent);color:#fff;padding:20px' : 'background:var(--surface2);color:var(--text)') + '">' + texto
+    + '<input type="file" accept="image/*"' + (camara ? ' capture="environment"' : '') + ' onchange="iaFotoHoja(this)" style="display:none"></label>';
+  _iaModal('<div style="font-size:18px;font-weight:800">Otra hoja de esta factura</div>'
+    + '<div style="font-size:13px;color:var(--text3)">Los renglones se suman a los que ya están y queda una sola compra. Si es otra factura, cargala aparte.</div>'
+    + label('📷 Sacar foto', true) + label('🖼️ Elegir de galería', false)
+    + '<button onclick="iaRevisar()" style="' + _IA_ESTILO + ';background:transparent;color:var(--text3)">Volver</button>');
+}
+function iaFotoHoja(input) {
+  const file = input.files && input.files[0];
+  input.value = '';
+  if(!file || !_ia) return;
+  const ov = document.getElementById('ia-overlay'); if(ov) ov.style.display = 'none';
+  _abrirRecortadorFactura(file, function(blob) {
+    if(ov) ov.style.display = 'flex';
+    if(blob && _ia) iaLeerHoja(blob);
+  }, 2000);
+}
+let _iaHojaBlob = null;
+async function iaLeerHoja(blob) {
+  const esta = _ia, tk = {}; esta.hojaPend = tk; _iaHojaBlob = blob;
+  const volver = '<button onclick="iaRevisar()" style="' + _IA_ESTILO + ';background:transparent;color:var(--text3)">Volver sin agregarla</button>';
+  const sigue = function(){ return _ia === esta && esta.hojaPend === tk; };
+  _iaModal('<div style="font-size:18px;font-weight:800;text-align:center">Leyendo la otra hoja…</div><div style="font-size:13px;color:var(--text3);text-align:center">Puede tardar hasta un minuto. No cierres la app.</div>' + volver);
+  try {
+    const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = mal; r.readAsDataURL(blob); });
+    const res = await window._fbLeerFactura({ foto: b64, catalogo: _iaCatalogo(esta.provId), proveedor: esta.provNombre });
+    if(!sigue()) return;
+    const d = res.datos || {};
+    if(!(d.items||[]).length && !(+d.total > 0)) throw new Error('No encontré renglones en esa foto.');
+    const det = _iaDetectarProveedor(d);
+    if(det.seguro && det.id !== esta.provId && !confirm('Esta hoja parece de ' + ((S.proveedores.find(p=>p.id===det.id)||{}).name||'otro proveedor') + '. ¿Agregarla igual?')) { iaRevisar(); return; }
+    const sola = (d.items||[]).reduce((t,i)=>t+(+i.subtotal||0),0);
+    if(esta.coincide && +d.total > 0 && sola > 0 && Math.abs(sola + (+d.ajustesPie||0) - d.total) <= 1
+      && !confirm('Parece otra factura completa, de ' + _iaPlata(+d.total) + ', y no una hoja de la misma. ¿Sumarla igual en esta compra?')) { iaRevisar(); return; }
+    const foto = await _iaPegarFotos(esta.foto, blob);
+    if(!sigue()) return;
+    const u = _iaUnirHojas(esta.datos, d);
+    esta.datos = u.d; esta.foto = foto; esta.tocado = true;
+    _iaArmar(esta.datos, esta.filas);
+    iaRevisar();
+    const sc = document.getElementById('ia-scroll'), pri = document.getElementById('ia-f-' + u.desde); if(sc && pri) sc.scrollTop = Math.max(0, pri.offsetTop - sc.offsetTop - 8);
+    toast('Hoja agregada: ' + u.nuevos + (u.nuevos === 1 ? ' renglón' : ' renglones') + (u.quitados ? '. ' + u.quitados + ' ya ' + (u.quitados === 1 ? 'estaba' : 'estaban') + ' en la otra' : ''));
+  } catch(e) {
+    console.error('leerFactura hoja', e);
+    if(!sigue()) return;
+    let m = (e && e.message) || 'Error';
+    if(m === 'internal' || m === 'INTERNAL') m = 'Falló el servidor. Revisá la señal y probá otra vez.';
+    _iaModal('<div style="font-size:17px;font-weight:800">No se pudo leer la hoja</div><div style="font-size:14px">' + escH(m) + '</div><div style="font-size:13px;color:var(--text3)">Lo de la primera hoja no se perdió.</div>'
+      + '<button onclick="iaLeerHoja(_iaHojaBlob)" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff">Probar otra vez</button>' + volver);
+  }
+}
+// Junta dos hojas. Los renglones que salieron en las dos fotos se sacan solo si asi cierra el total.
+function _iaUnirHojas(a, b) {
+  const ia = a.items || [], ib = (b.items || []).map(function(i){ return Object.assign({}, i); });
+  const k = function(i){ return _iaClave(i.texto) + '|' + (+i.cantidadFactura||0) + '|' + (+i.subtotal||0); };
+  const quedan = ia.map(k), rep = ib.map(function(i){ const n = quedan.indexOf(k(i)); if(n < 0) return false; quedan.splice(n, 1); return true; });
+  const sum = function(l){ return l.reduce(function(t,i){ return t + (+i.subtotal||0); }, 0); };
+  const ta = +a.total||0, tb = +b.total||0, ja = +a.ajustesPie||0, jb = +b.ajustesPie||0;
+  const cierra = function(l){
+    const s = sum(ia) + sum(l);
+    for(const t of [tb, ta, ta + tb]) for(const j of [jb, ja, ja + jb, 0]) if(t > 0 && Math.abs(s + j - t) <= 1) return { t: t, j: j };
+    return null;
+  };
+  let l = ib, c = cierra(ib), quitados = 0;
+  if(!c && rep.some(Boolean)) {
+    const sin = ib.filter(function(_, n){ return !rep[n]; }), c2 = cierra(sin);
+    if(c2) { c = c2; l = sin; quitados = ib.length - sin.length; } else ib.forEach(function(i, n){ if(rep[n]) i.repe = true; });
+  }
+  return { d: Object.assign({}, a, { items: ia.concat(l), total: c ? c.t : Math.max(ta, tb), ajustesPie: c ? c.j : (tb >= ta ? jb : ja), cuit: a.cuit || b.cuit, proveedorFactura: a.proveedorFactura || b.proveedorFactura }), desde: ia.length, nuevos: l.length, quitados: quitados };
+}
+// La compra guarda una sola foto: las hojas quedan una debajo de la otra
+async function _iaPegarFotos(a, b) {
+  try {
+    const ims = [await createImageBitmap(a), await createImageBitmap(b)];
+    let w = Math.min(1400, Math.max(ims[0].width, ims[1].width));
+    const alto = function(){ return ims.map(function(i){ return Math.round(i.height * w / i.width); }); };
+    let h = alto(); if(h[0] + h[1] > 8000) { w = Math.round(w * 8000 / (h[0] + h[1])); h = alto(); }
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h[0] + h[1];
+    const x = cv.getContext('2d'); x.drawImage(ims[0], 0, 0, w, h[0]); x.drawImage(ims[1], 0, h[0], w, h[1]);
+    const r = await new Promise(function(ok){ cv.toBlob(ok, 'image/jpeg', .82); });
+    return r || a;
+  } catch(e) { console.warn('pegar fotos', e); toast('No pude juntar las fotos: queda la de la primera hoja'); return a; }
 }
 function iaVerFoto() {
   const d = document.createElement('div');
@@ -9933,7 +10093,7 @@ function iaBuscarLista(n, q) {
 }
 function iaElegir(n, prodId) {
   const f = _ia && _ia.filas[n]; if(!f) return;
-  _ia.tocado = true;
+  _ia.tocado = true; f.toc = true;
   f.prodId = prodId; f.nuevo = !prodId; f.variante = prodId ? _iaVarianteDe(S.products.find(x=>x.id===prodId)||{}, f.texto) : ''; f.seguro = true; f.duda = '';
   const d = document.getElementById('ia-buscar'); if(d) d.remove();
   iaRevisar();
@@ -9944,21 +10104,21 @@ function iaPasar() {
   if(!usados.length) { toast('No hay renglones para cargar'); return; }
   const mal = usados.find(f => { const p = S.products.find(x=>x.id===f.prodId); return (!p && !f.nuevo) || (p && (p.variantes||[]).length && !f.variante) || !(f.qty > 0) || !(f.cost > 0); });
   if(mal) { toast('Completá "' + mal.texto.slice(0,30) + '" o marcalo para casa'); return; }
-  if(!_ia.coincide && !confirm('La suma no coincide con el total de la factura. ¿Pasar igual?')) return;
+  { const c = _iaCuenta(); if(!c.ok && !confirm(_ia.total > 0 ? 'Los renglones suman ' + _iaPlata(c.car + c.casa) + ' y la factura dice ' + _iaPlata(_ia.total) + '. ¿Pasar igual?' : 'No pude leer el total de la factura. ¿Pasar igual?')) return; }
   // Renglones del mismo producto se juntan (costo promedio)
   const grupos = new Map();
   usados.forEach((f,n) => {
     const key = f.prodId ? (f.variante ? f.prodId + '|||' + f.variante : f.prodId) : 'LIBRE-' + n + '-' + Date.now();
     const g = grupos.get(key);
-    if(g) { g.cost = Math.round((g.qty*g.cost + f.qty*f.cost) / (g.qty+f.qty) * 100) / 100; g.qty = Math.round((g.qty+f.qty)*1000)/1000; }
-    else grupos.set(key, { qty: f.qty, cost: f.cost, txtProv: f.texto, codProv: f.codigo, prodId: f.prodId, variante: f.variante, nombre: f.texto });
+    if(g) { g.cost = Math.round((g.qty*g.cost + f.qty*f.cost) / (g.qty+f.qty) * 100) / 100; g.qty = Math.round((g.qty+f.qty)*1000)/1000; g.cantFact = g.cantFact > 0 && f.cf > 0 ? g.cantFact + f.cf : 0; }
+    else grupos.set(key, { qty: f.qty, cost: f.cost, txtProv: f.texto, codProv: f.codigo, cantFact: f.cf || 0, prodId: f.prodId, variante: f.variante, nombre: f.texto });
   });
   const datos = _ia;
   if(!datos.otroProv) _iaAprenderProveedor(datos.provId, datos.datos);
   if(datos.destino === 'lista') {
     window._listaCompraItems = Array.from(grupos.values()).map(g => {
       const p = S.products.find(x=>x.id===g.prodId);
-      const it = { prodId: g.prodId || null, name: p ? p.name + (g.variante ? ' (' + g.variante + ')' : '') : g.nombre, qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv };
+      const it = { prodId: g.prodId || null, name: p ? p.name + (g.variante ? ' (' + g.variante + ')' : '') : g.nombre, qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv, cantFact: g.cantFact || 0 };
       if(g.variante) it.variante = g.variante;
       return it;
     });
@@ -9974,7 +10134,7 @@ function iaPasar() {
   document.getElementById('nc-prov').value = datos.provId;
   document.getElementById('nc-prov-search').value = datos.provNombre;
   grupos.forEach((g,key) => {
-    ncItems[key] = { qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv };
+    ncItems[key] = { qty: g.qty, cost: g.cost, txtProv: g.txtProv, codProv: g.codProv, cantFact: g.cantFact || 0 };
     if(!g.prodId) ncItems[key].nombre = g.nombre;
   });
   window._facturaFotoNC = datos.foto;
@@ -10192,7 +10352,7 @@ async function ncSaveComp() {
       if(pr && (pr.variantes||[]).length) return libre;
       if(!pr) { pr = _prodDesdeItem(nom, item.cost||0, item.venta||0); _nuevos++; }
       libre.prodId = pr.id;
-      if(item.txtProv) { libre.txtProv = item.txtProv; libre.codProv = item.codProv || ''; }
+      if(item.txtProv) { libre.txtProv = item.txtProv; libre.codProv = item.codProv || ''; if(item.cantFact) libre.cantFact = item.cantFact; }
       return libre;
     }
     const parts = key.split('|||');
@@ -10201,7 +10361,7 @@ async function ncSaveComp() {
     const prod = S.products.find(x=>x.id===pid)||{};
     const itemObj = {prodId:pid, name:prod.name||pid, qty:item.qty, cost:item.cost||0};
     if(variante) { itemObj.variante = variante; itemObj.name = (prod.name||pid)+' ('+variante+')'; }
-    if(item.txtProv) { itemObj.txtProv = item.txtProv; itemObj.codProv = item.codProv || ''; }
+    if(item.txtProv) { itemObj.txtProv = item.txtProv; itemObj.codProv = item.codProv || ''; if(item.cantFact) itemObj.cantFact = item.cantFact; }
     return itemObj;
   });
   const total = items.reduce((s,[key,item])=>s+item.qty*(item.cost||0),0);
@@ -13459,7 +13619,7 @@ function openComp(id) {
       if(item.prodId) {
         const key = item.variante ? item.prodId+'|||'+item.variante : item.prodId;
         ncItems[key] = { qty: item.qty||0, cost: item.cost||0 };
-        if(item.txtProv) { ncItems[key].txtProv = item.txtProv; ncItems[key].codProv = item.codProv || ''; }
+        if(item.txtProv) { ncItems[key].txtProv = item.txtProv; ncItems[key].codProv = item.codProv || ''; if(item.cantFact) ncItems[key].cantFact = item.cantFact; }
       } else {
         // 4.22.81: los items rapidos tambien se cargan (antes se perdian al guardar)
         ncItems['LIBRE-'+n+'-'+Date.now()] = { qty: item.qty||0, cost: item.cost||0, nombre: item.name||'Ítem libre' };
