@@ -4739,6 +4739,9 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.88', f:'29/12/2026', t:[
+    'Compras: botón "Comparar con la factura" en el detalle de cada compra. Lee la foto y te muestra solo las diferencias: cantidades, costos, lo que falta y lo que sobra. En cada una elegís corregir o dejar así.',
+  ]},
   {v:'4.22.87', f:'29/12/2026', t:[
     'Ingreso con foto: los descuentos que figuran abajo en la factura ("Galletitas 10%", "Café y yerbas") van a los productos que corresponden. Si no se sabe a cuáles, te lo pregunta y se acuerda para la próxima.',
     'Descuento por la forma de pago que no figura en la factura: poné el porcentaje o lo que pagaste, y bajan todos los costos. La próxima vez te lo ofrece para ese proveedor.',
@@ -10094,6 +10097,7 @@ function _iaAvisos(f) {
 function _iaPlata(n) { return '$' + (Math.round(n*100)/100).toLocaleString('es-AR'); }
 function iaRevisar() {
   if(!_ia) return;
+  if(_ia.destino === 'comp') { iaCompVer(); return; }
   const ov = _iaOv();
   const viejo = document.getElementById('ia-scroll'); const y = viejo ? viejo.scrollTop : 0;
   ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;flex-direction:column';
@@ -10257,6 +10261,181 @@ async function _iaPegarFotos(a, b) {
     const r = await new Promise(function(ok){ cv.toBlob(ok, 'image/jpeg', .82); });
     return r || a;
   } catch(e) { console.warn('pegar fotos', e); toast('No pude juntar las fotos: queda la de la primera hoja'); return a; }
+}
+// ===== 4.22.88: comparar una compra ya cargada con la foto de la factura =====
+// Usa la misma lectura; no guarda nada hasta tocar el boton de abajo.
+function iaCompAbrir(id) {
+  const c = S.compras.find(function(x){ return x.id === id; }); if(!c) return;
+  if(!iaDisponible()) { toast('No disponible'); return; }
+  _ia = { provId: c.provId, provNombre: c.provName || '', destino: 'comp', compId: id, dec: {} };
+  const label = function(texto, camara){ return '<label style="' + _IA_ESTILO + ';' + (camara && !c.facturaUrl ? 'background:var(--accent);color:#fff;padding:20px' : 'background:var(--surface2);color:var(--text)') + '">' + texto
+    + '<input type="file" accept="image/*"' + (camara ? ' capture="environment"' : '') + ' onchange="iaFoto(this)" style="display:none"></label>'; };
+  _iaModal('<div style="font-size:18px;font-weight:800">Comparar con la factura</div>'
+    + '<div style="font-size:13px;color:var(--text3)">' + escH(c.provName || '') + ' · ' + fmtDate(c.date) + ' · ' + _iaPlata(c.total) + '. No se cambia nada sin que lo elijas.</div>'
+    + (c.facturaUrl ? '<button onclick="iaCompGuardada()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff;padding:18px">📄 Usar la foto guardada<div style="font-size:13px;font-weight:500">Si no se lee bien, sacá otra</div></button>' : '')
+    + label('📷 Sacar foto', true) + label('🖼️ Elegir de galería', false) + _IA_CANCELAR);
+}
+async function iaCompGuardada() {
+  const esta = _ia, c = S.compras.find(function(x){ return x.id === esta.compId; });
+  _iaModal('<div style="font-size:18px;font-weight:800;text-align:center">Buscando la foto…</div>' + _IA_CANCELAR);
+  try {
+    const r = await fetch(c.facturaUrl); if(!r.ok) throw new Error(r.status);
+    const bmp = await createImageBitmap(await r.blob()), k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const cv = document.createElement('canvas'); cv.width = Math.round(bmp.width * k); cv.height = Math.round(bmp.height * k);
+    cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+    const foto = await new Promise(function(ok){ cv.toBlob(ok, 'image/jpeg', .9); });
+    if(_ia !== esta) return;
+    esta.foto = foto; esta.dePantalla = true;
+    iaLeer();
+  } catch(e) { console.warn('foto guardada', e); if(_ia !== esta) return; iaCompAbrir(esta.compId); toast('No pude abrir la foto guardada. Revisá la señal o sacá otra.'); }
+}
+function _iaCompra() { return S.compras.find(function(x){ return x.id === _ia.compId; }); }
+function _iaCmp() {
+  const c = _iaCompra(), its = (c.items || []).map(function(i, n){ return { i: i, n: n, p: i.prodId || '', v: i.variante || '' }; });
+  const fil = _ia.filas.map(function(f, n){ return { f: f, n: n }; }).filter(function(x){ return !x.f.casa; });
+  const uF = new Set(), uI = new Set(), pares = [];
+  const sum = function(l, q, t){ return l.reduce(function(a,x){ return { q: a.q + q(x), t: a.t + t(x) }; }, { q: 0, t: 0 }); };
+  const par = function(F, I) {
+    F.forEach(function(x){ uF.add(x.n); }); I.forEach(function(x){ uI.add(x.n); });
+    const a = sum(F, function(x){ return +x.f.qty || 0; }, function(x){ return x.f.qty * x.f.cost; }), b = sum(I, function(x){ return +x.i.qty || 0; }, function(x){ return (+x.i.qty || 0) * (+x.i.cost || 0); });
+    const q = Math.round(a.q * 1000) / 1000, q0 = Math.round(b.q * 1000) / 1000, k = q > 0 ? _iaR2(a.t / q) : 0, k0 = q0 > 0 ? _iaR2(b.t / q0) : 0;
+    // Mismo importe y mismo producto: se cargo por bulto y la factura se leyo por unidad (o al reves). Se muestra igual, es una diferencia.
+    pares.push({ tipo: 'par', F: F, I: I, q: q, q0: q0, c: k, c0: k0, dq: Math.abs(q - q0) > .001, dc: Math.abs(k - k0) > Math.max(.5, k * .002), nom: I.length === 1 ? I[0].i.name : (S.products.find(function(p){ return p.id === I[0].p; }) || {}).name || I[0].i.name });
+  };
+  const libresF = function(t){ return fil.filter(function(x){ return !uF.has(x.n) && t(x); }); }, libresI = function(t){ return its.filter(function(x){ return !uI.has(x.n) && t(x); }); };
+  // 1) mismo producto y variante  2) mismo producto  3) mismo importe y alguna palabra en comun
+  its.forEach(function(x){ if(!x.p || uI.has(x.n)) return; const F = libresF(function(z){ return z.f.prodId === x.p && (z.f.variante || '') === x.v; }); if(F.length) par(F, libresI(function(z){ return z.p === x.p && z.v === x.v; })); });
+  its.forEach(function(x){ if(!x.p || uI.has(x.n)) return; const F = libresF(function(z){ return z.f.prodId === x.p; }); if(F.length) par(F, libresI(function(z){ return z.p === x.p; })); });
+  libresF(function(){ return true; }).forEach(function(x) {
+    const t = x.f.qty * x.f.cost, w = _iaPalabras(x.f.texto);
+    const I = libresI(function(z){ const t0 = (+z.i.qty || 0) * (+z.i.cost || 0); return t > 0 && Math.abs(t - t0) <= Math.max(1, t * .005) && _iaPalabras(z.i.name).some(function(a){ return !/\d/.test(a) && w.some(function(b){ return _iaIgual(a, b) >= .7; }); }); });
+    if(I.length === 1) par([x], I);
+  });
+  const clave = function(t, l, q, k){ return t + l.join('.') + ':' + q + ':' + k; };
+  const o = { dif: [], igual: [], falta: [], sobra: [] };
+  pares.forEach(function(e){ e.k = clave('d', e.I.map(function(x){ return x.n; }).concat('f', e.F.map(function(x){ return x.n; })), e.q, e.c); (e.dq || e.dc ? o.dif : o.igual).push(e); });
+  libresF(function(){ return true; }).forEach(function(x){ o.falta.push({ tipo: 'falta', f: x.f, n: x.n, k: clave('f', [x.n, x.f.prodId], x.f.qty, x.f.cost) }); });
+  libresI(function(){ return true; }).forEach(function(x){ o.sobra.push({ tipo: 'sobra', i: x.i, n: x.n, k: clave('s', [x.n], x.i.qty, x.i.cost) }); });
+  return o;
+}
+function _iaCompListo(e) { return e.tipo !== 'falta' || ((e.f.prodId || e.f.nuevo) && e.f.qty > 0 && e.f.cost > 0 && !(!e.f.variante && ((S.products.find(function(p){ return p.id === e.f.prodId; }) || {}).variantes || []).length)); }
+// Items como quedarian con lo elegido. No toca la compra.
+function _iaCompItems(o) {
+  const c = _iaCompra(), L = (c.items || []).map(function(i){ return Object.assign({}, i); }), si = function(e){ return _ia.dec[e.k] === 'si' && _iaCompListo(e); }, fuera = new Set();
+  o.dif.filter(si).forEach(function(e) {
+    if(e.I.length === 1) { L[e.I[0].n].qty = e.q; L[e.I[0].n].cost = e.c; }
+    else if(e.dc) e.I.forEach(function(x){ L[x.n].cost = e.c; });
+  });
+  o.dif.concat(o.igual).forEach(function(e) {   // para que la proxima foto los reconozca
+    if(e.F.length !== 1 || e.I.length !== 1) return;
+    const i = L[e.I[0].n], f = e.F[0].f; if(!i.prodId) return;
+    i.txtProv = f.texto; i.codProv = f.codigo || ''; if(f.cf > 0 && Math.abs(i.qty - f.qty) < .001) i.cantFact = f.cf;
+  });
+  o.sobra.filter(si).forEach(function(e){ fuera.add(e.n); });
+  const nuevos = o.falta.filter(si).map(function(e) {
+    const p = S.products.find(function(x){ return x.id === e.f.prodId; }), i = { prodId: p ? p.id : null, name: p ? p.name + (e.f.variante ? ' (' + e.f.variante + ')' : '') : e.f.texto, qty: e.f.qty, cost: e.f.cost, txtProv: e.f.texto, codProv: e.f.codigo || '' };
+    if(e.f.variante) i.variante = e.f.variante;
+    if(e.f.cf > 0) i.cantFact = e.f.cf;
+    return i;
+  });
+  return { items: L.filter(function(_, n){ return !fuera.has(n); }).concat(nuevos), nuevos: nuevos };
+}
+function _iaTotalDe(l) { return _iaR2(l.reduce(function(a,i){ return a + (+i.qty || 0) * (+i.cost || 0); }, 0)); }
+function iaCompVer() {
+  const ov = _iaOv(), viejo = document.getElementById('ia-scroll'), y = viejo ? viejo.scrollTop : 0, c = _iaCompra();
+  if(!c) { iaCerrar(); return; }
+  _ia.hojaPend = null;
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10000;background:var(--bg);display:flex;flex-direction:column';
+  const o = _iaCmp(), todas = o.dif.concat(o.falta, o.sobra), casa = _ia.filas.map(function(f, n){ return { f: f, n: n }; }).filter(function(x){ return x.f.casa; });
+  const bt = 'flex:1;border-radius:10px;padding:10px 6px;font-size:13.5px;font-weight:800;cursor:pointer;font-family:inherit;min-height:44px;';
+  const nom = function(f){ const p = S.products.find(function(x){ return x.id === f.prodId; }); return p ? p.name + (f.variante ? ' (' + f.variante + ')' : '') : f.texto; };
+  const linea = function(t, q, k, mq, mk){ const m = function(x, on){ return on ? '<b style="background:#fde68a;border-radius:5px;padding:0 4px">' + x + '</b>' : x; };
+    return '<div style="display:flex;gap:8px;font-size:14px;padding:3px 0;color:var(--text)"><span style="width:76px;color:var(--text3)">' + t + '</span><span style="flex:1">' + m(_cpCant(q), mq) + ' × ' + m(_iaPlata(k), mk) + '</span><span style="font-weight:700">' + _iaPlata(q * k) + '</span></div>'; };
+  const botones = function(e, si, no){ const d = _ia.dec[e.k], b = function(v, t){ const on = d === v; return '<button data-k="' + escH(e.k) + '" onclick="iaCompDec(this.dataset.k,\'' + v + '\')" style="' + bt + (on ? 'background:var(--accent);border:1px solid var(--accent);color:#fff' : 'background:#fff;border:1px solid var(--border);color:var(--accent)') + '">' + (on ? '✓ ' : '') + t + '</button>'; };
+    return '<div style="display:flex;gap:8px;margin-top:10px">' + b('si', si) + b('no', no) + '</div>'; };
+  const caja = function(e, h){ const d = e && _ia.dec[e.k]; return '<div class="ia-cmp" style="border:1px solid ' + (d ? 'var(--border)' : '#e0a82e') + ';background:' + (d ? 'var(--surface)' : '#fff4d6') + ';border-radius:14px;padding:12px;margin-bottom:10px">' + h + '</div>'; };
+  const tit = function(t, x){ return '<div style="display:flex;gap:8px;align-items:center"><div style="flex:1;font-size:15px;font-weight:800;color:var(--text)">' + escH(t) + '</div>' + (x || '') + '</div>'; };
+  const otro = function(n, t){ return '<button onclick="iaBuscar(' + n + ')" style="background:none;border:none;color:var(--accent2);font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;padding:6px 0 6px 8px;text-align:right">' + t + '</button>'; };
+  const gris = function(t){ return '<div style="font-size:12px;color:var(--text3);margin-bottom:2px">Factura: ' + escH(t) + '</div>'; };
+  const duda = function(f){ return !f.seguro && f.duda ? '<div style="font-size:12.5px;color:#8a4b00;margin-top:4px">' + escH(f.duda) + '</div>' : ''; };
+  const sec = function(t, l){ return l.length ? '<div style="font-size:13px;font-weight:800;color:var(--text3);margin:12px 2px 8px">' + t + ' (' + l.length + ')</div>' + l.join('') : ''; };
+  let h = sec('Distinto de la factura', o.dif.map(function(e) {
+    const uno = e.I.length === 1;
+    return caja(e, gris(e.F.map(function(x){ return x.f.texto; }).join(' + ')) + tit(e.nom, e.F.length === 1 ? otro(e.F[0].n, 'No es este') : '')
+      + linea('Cargaste', e.q0, e.c0, false, false) + linea('Factura', e.q, e.c, e.dq, e.dc) + e.F.map(function(x){ return duda(x.f); }).join('')
+      + (uno || !e.dq ? '' : '<div style="font-size:12.5px;color:#8a4b00;margin-top:4px">Está cargado en ' + e.I.length + ' variantes: la cantidad de cada una corregila en Editar compra.</div>')
+      + (uno || e.dc ? botones(e, uno ? 'Corregir' : 'Corregir el costo', 'Dejar así') : botones(e, 'Entendido', 'Dejar así')));
+  }));
+  h += sec('Está en la factura y no lo cargaste', o.falta.map(function(e) {
+    const p = S.products.find(function(x){ return x.id === e.f.prodId; }), vs = (p && p.variantes) || [];
+    return caja(e, gris(e.f.texto) + tit(p ? p.name : e.f.nuevo ? 'Producto nuevo' : 'No reconocí el producto', p || e.f.nuevo ? otro(e.n, 'Cambiar') : '')
+      + linea('Factura', e.f.qty, e.f.cost, false, false) + duda(e.f)
+      + (vs.length ? '<select onchange="iaCampo(' + e.n + ',\'variante\',this.value)" style="width:100%;height:42px;margin-top:8px;border:1.5px solid var(--border);border-radius:10px;background:#fff;font-size:15px;font-weight:700;color:var(--accent);padding:0 8px;font-family:inherit"><option value="">— Elegí la variante —</option>' + vs.map(function(v){ return '<option value="' + escH(v) + '"' + (v === e.f.variante ? ' selected' : '') + '>' + escH(v) + '</option>'; }).join('') + '</select>' : '')
+      + '<div style="display:flex;gap:8px;margin-top:10px">'
+      + (p || e.f.nuevo ? '<button data-k="' + escH(e.k) + '" onclick="iaCompDec(this.dataset.k,\'si\')" style="' + bt + (_ia.dec[e.k] === 'si' ? 'background:var(--accent);border:1px solid var(--accent);color:#fff">✓ ' : 'background:#fff;border:1px solid var(--border);color:var(--accent)">') + 'Agregar</button>'
+        : '<button onclick="iaBuscar(' + e.n + ')" style="' + bt + 'background:var(--accent);border:1px solid var(--accent);color:#fff">Elegir producto</button>')
+      + '<button onclick="iaCampo(' + e.n + ',\'casa\',true)" style="' + bt + 'background:#fff;border:1px solid var(--border);color:var(--accent)">Es para casa</button>'
+      + '<button data-k="' + escH(e.k) + '" onclick="iaCompDec(this.dataset.k,\'no\')" style="' + bt + (_ia.dec[e.k] === 'no' ? 'background:var(--accent);border:1px solid var(--accent);color:#fff">✓ ' : 'background:#fff;border:1px solid var(--border);color:var(--accent)">') + 'Dejar así</button></div>');
+  }));
+  h += sec('Lo cargaste y no está en la factura', o.sobra.map(function(e){ return caja(e, tit(e.i.name || 'Producto') + linea('Cargaste', +e.i.qty || 0, +e.i.cost || 0, false, false) + botones(e, 'Sacar de la compra', 'Dejar así')); }));
+  if(!todas.length) h = '<div style="background:#e3f7ee;border:1px solid #3bb58f;border-radius:14px;padding:18px 14px;margin-bottom:12px;text-align:center"><div style="font-size:18px;font-weight:900;color:#0b7a5a">✓ Está todo igual</div><div style="font-size:14px;color:#0b5f56;margin-top:4px">Los productos, las cantidades y los costos coinciden con la factura.</div></div>';
+  if(casa.length) h += sec('Para casa, no se cuenta', casa.map(function(x){ return '<div style="display:flex;align-items:center;gap:10px;font-size:13.5px;padding:8px 4px;border-top:1px solid var(--border)"><span style="flex:1">' + escH(nom(x.f)) + '</span><b>' + _iaPlata(x.f.qty * x.f.cost) + '</b><button onclick="iaCampo(' + x.n + ',\'casa\',false)" style="background:none;border:none;color:var(--accent2);font-weight:700;font-size:13px;padding:8px 0;cursor:pointer;font-family:inherit">Volver</button></div>'; }));
+  if(o.igual.length) h += '<details class="ia-ig" style="margin:12px 0"' + (_ia.verIg ? ' open' : '') + ' ontoggle="if(_ia)_ia.verIg=this.open"><summary style="cursor:pointer;font-size:14px;font-weight:800;color:#0b7a5a;padding:8px 2px">✓ ' + o.igual.length + (o.igual.length === 1 ? ' producto coincide' : ' productos coinciden') + '</summary>' + o.igual.map(function(e){ return '<div style="border-top:1px solid var(--border);padding:8px 4px;font-size:13.5px;display:flex;gap:10px"><span style="flex:1">' + escH(e.nom) + '</span><span style="color:var(--text3);white-space:nowrap">' + _cpCant(e.q0) + ' × ' + _iaPlata(e.c0) + '</span></div>'; }).join('') + '</details>';
+  const r = _iaCompItems(o), queda = _iaTotalDe(r.items), cu = _iaCuenta(), fac = _iaR2((_ia.total > 0 ? _ia.total : cu.car + cu.casa) - cu.casa), nSi = todas.filter(function(e){ return _ia.dec[e.k] === 'si' && _iaCompListo(e) && !(e.tipo === 'par' && e.I.length > 1 && !e.dc); }).length, faltan = todas.filter(function(e){ return !_ia.dec[e.k]; }).length;
+  const fila = function(t, v, b){ return '<div style="display:flex;justify-content:space-between;font-size:14px;padding:1px 0"><span style="color:var(--text3)">' + t + '</span><span style="font-weight:' + (b ? 900 : 700) + '">' + _iaPlata(v) + '</span></div>'; };
+  const dif = _iaR2(fac - _iaR2(+c.total || 0));
+  ov.innerHTML = '<div style="padding:12px 16px;background:var(--surface);border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center">'
+    + '<button onclick="if(confirm(\'¿Salir sin guardar?\'))iaCerrar()" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:16px;cursor:pointer;color:var(--text)">←</button>'
+    + '<div style="flex:1"><div style="font-size:17px;font-weight:800">' + escH(c.provName || '') + '</div><div style="font-size:12.5px;color:var(--text3)">Compra del ' + fmtDate(c.date) + (todas.length ? ' · <b style="color:#8a4b00">' + todas.length + (todas.length === 1 ? ' diferencia' : ' diferencias') + '</b>' : '') + '</div></div>'
+    + '<button onclick="iaVerFoto()" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text)">Ver foto</button></div>'
+    + (_ia.otroProv ? '<div style="background:#fff4d6;color:#8a4b00;padding:10px 16px;font-size:13.5px;font-weight:700">⚠️ La factura parece de ' + escH(_ia.otroProv) + '. Fijate que sea la de esta compra.</div>' : '')
+    + (cu.ok ? '' : '<div id="ia-cab">' + _iaCabHtml().replace('Revisá contra el papel.', 'Puede haber algo mal leído: mirá la foto antes de corregir.') + '</div>')
+    + '<div id="ia-scroll" style="flex:1;overflow-y:auto;padding:12px">' + _iaDescHtml()
+    + (todas.length > 1 ? '<div style="display:flex;gap:8px"><button onclick="iaCompTodas(\'si\')" style="' + bt + 'background:var(--surface);border:1px solid var(--border);color:var(--accent)">Corregir todas</button><button onclick="iaCompTodas(\'no\')" style="' + bt + 'background:var(--surface);border:1px solid var(--border);color:var(--accent)">Dejar todas así</button></div>' : '')
+    + h + '<button onclick="iaOtraHoja()" style="' + _IA_ESTILO + ';background:var(--surface);color:var(--accent);border:1.5px dashed var(--accent);font-size:14.5px;margin-top:8px">📄 + Agregar otra hoja de esta factura</button></div>'
+    + '<div style="padding:10px 16px 14px;background:var(--surface);border-top:1px solid var(--border)">'
+    + fila('Tu compra', +c.total || 0) + fila('Factura' + (cu.casa ? ' (sin lo de casa)' : ''), fac) + (Math.abs(dif) >= 1 ? '<div style="font-size:13px;font-weight:700;color:#8a4b00;text-align:right">' + (dif > 0 ? 'Cargaste ' + _iaPlata(dif) + ' de menos' : 'Cargaste ' + _iaPlata(-dif) + ' de más') + '</div>' : '') + (nSi ? fila('Va a quedar en', queda, true) : '')
+    + '<button onclick="iaCompGuardar()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff;margin-top:8px">' + (nSi ? 'Guardar ' + nSi + (nSi === 1 ? ' corrección' : ' correcciones') : 'Listo, dejar como está') + '</button></div>';
+  _ia.faltanDec = faltan; _ia.nSi = nSi;
+  const sc = document.getElementById('ia-scroll'); if(sc) sc.scrollTop = y;
+}
+function iaCompDec(k, v) { if(_ia.dec[k] === v) delete _ia.dec[k]; else _ia.dec[k] = v; _ia.tocado = true; iaCompVer(); }
+function iaCompTodas(v) {
+  const o = _iaCmp(); let no = 0;
+  o.dif.concat(o.falta, o.sobra).forEach(function(e){ if(v === 'si' && !_iaCompListo(e)) { no++; return; } _ia.dec[e.k] = v; });
+  iaCompVer();
+  if(no) toast(no === 1 ? 'Falta elegir el producto o la variante en 1' : 'Falta elegir el producto o la variante en ' + no);
+}
+function iaCompGuardar() {
+  const c = _iaCompra(); if(!c) return;
+  if(_ia.faltanDec && !confirm(_ia.faltanDec === 1 ? 'Queda 1 diferencia sin elegir: se deja como está. ¿Seguir?' : 'Quedan ' + _ia.faltanDec + ' diferencias sin elegir: se dejan como están. ¿Seguir?')) return;
+  const o = _iaCmp(), r = _iaCompItems(o), n = _ia.nSi, antes = (c.items || []).slice(), total0 = _iaR2(+c.total || 0), estaba = c.pagado != null && Math.abs((+c.pagado || 0) - total0) < .5;
+  if(!r.items.length) { toast('La compra quedaría sin productos. Si está mal, borrala desde la lista.'); return; }
+  const preg = !c.draft && r.nuevos.length ? _vencAntesCompra(r.nuevos) : [];
+  let creo = 0;
+  r.nuevos.forEach(function(i){ if(!i.prodId && !c.draft) { i.prodId = _prodDesdeItem(i.name, i.cost, 0).id; creo++; } });
+  c.items = r.items; if(n) c.total = _iaTotalDe(r.items);
+  // Si estaba pagada entera, sigue pagada entera (igual que al editarla)
+  if(n && estaba) c.pagado = c.total;
+  // Costo de la ficha: solo si esta es la ultima compra de ese producto
+  if(n && !c.draft) r.items.forEach(function(i) {
+    if(!i.prodId || !(i.cost > 0)) return;
+    const v = antes.find(function(x){ return x.prodId === i.prodId && (x.variante || '') === (i.variante || ''); }), p = S.products.find(function(x){ return x.id === i.prodId; });
+    if(!p || (v && +v.cost === +i.cost)) return;
+    const hay = S.compras.some(function(x){ return x !== c && !x.draft && (String(x.date) > String(c.date) || (x.date === c.date && (x.ts || 0) > (c.ts || 0))) && (x.items || []).some(function(z){ return z.prodId === i.prodId && z.cost > 0; }); });
+    if(!hay) { p.cost = i.cost; try{ _markDirty('products', p.id); }catch(e){} }
+  });
+  if(!_ia.otroProv) { try{ _iaAprenderProveedor(c.provId, _ia.datos); _iaDescAprender(); }catch(e){ console.warn(e); } }
+  const foto = !c.facturaUrl && _ia.foto ? _ia.foto : null;
+  try{ _markDirty('compras', c.id); }catch(e){}
+  if(n) { try{ recalcAllStocks(); recalcClientCredits(); }catch(e){} try{ if(!c.draft) _provNormalizar(c.provId); }catch(e){} }
+  save(['compras','products','nProd']);
+  iaCerrar();
+  ['renderComps','renderProds','renderStockAlertas','updDash'].forEach(function(f){ try{ window[f](); }catch(e){} });
+  verComp(c.id);
+  toast(n ? '✓ ' + n + (n === 1 ? ' corrección guardada' : ' correcciones guardadas') + (creo ? ' · ' + creo + (creo === 1 ? ' producto nuevo' : ' productos nuevos') : '') : '✓ Compra revisada, sin cambios');
+  if(foto) try{ _subirFacturaSiHay(foto, c.provId, c.id, 'retro'); }catch(e){}
+  try{ _vencPreguntar(preg); }catch(e){}
 }
 function iaVerFoto() {
   const d = document.createElement('div');
@@ -14096,6 +14275,11 @@ function verComp(id){
         try { if(history.state && history.state.verComp) history.replaceState({page:S.page}, '', ''); } catch(e) {}
         openComp(cid);
       }
+      else if(b.dataset.vc==='comparar'){
+        ov.style.display = 'none';
+        try { if(history.state && history.state.verComp) history.replaceState({page:S.page}, '', ''); } catch(e) {}
+        iaCompAbrir(cid);
+      }
       else if(b.dataset.vc==='compartir') compartirComp(cid);
       else if(b.dataset.vc==='factura') verFacturaCompra(cid);
     });
@@ -14126,6 +14310,7 @@ function verComp(id){
         +'<div style="font-size:14px;color:var(--text3);margin-top:4px">'+fmtDate(c.date)+' · '+items.length+' producto'+(items.length===1?'':'s')+'</div>'
         +(c.notes?'<div style="font-size:14px;color:var(--text2);margin-top:6px">'+_vcEsc(c.notes)+'</div>':'')
         +(c.facturaUrl?'<button class="btn btn-sm" data-vc="factura" style="margin-top:8px;background:#dcfce7;color:#16a34a;border:1px solid #16a34a44">📄 Ver foto de la factura</button>':'')
+        +(iaDisponible() && c.provId && items.length?'<button class="btn btn-sm" data-vc="comparar" style="margin-top:8px;'+(c.facturaUrl?'margin-left:6px;':'')+'background:#eef2ff;color:#1d4ed8;border:1px solid #1d4ed844">🔍 Comparar con la factura</button>':'')
       +'</div>'
       +'<div style="display:flex;justify-content:space-between;font-size:12px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.5px;margin:0 4px 6px"><span>Producto · cant × precio unit.</span><span>Subtotal</span></div>'
       +'<div class="card" style="padding:0;margin-bottom:0">'+filas+'</div>'
