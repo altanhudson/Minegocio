@@ -2516,17 +2516,18 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div style="font-size:13px;color:var(--accent);font-weight:700;text-transform:uppercase;letter-spacing:1px;margin-bottom:12px">Precios</div>
         <div class="form-group"><label class="fl">Precio Minorista <span style="font-size:11px;color:var(--accent);font-weight:700">(necesario para vender)</span></label>
           <div style="display:flex;gap:8px;align-items:center">
-            <input type="number" id="p-price" placeholder="0.00" min="0" step="0.01" inputmode="decimal" style="flex:1">
+            <input type="number" id="p-price" placeholder="0.00" min="0" step="0.01" inputmode="decimal" oninput="_cpFicha()" style="flex:1">
             <input type="number" id="p-margen-pct" placeholder="%" min="0" max="999" step="0.1" inputmode="decimal" style="width:70px;text-align:center" title="% margen sobre costo" oninput="calcPrecioDesdeMargen()">
             <span style="font-size:12px;color:var(--text3);white-space:nowrap">% margen</span>
           </div>
         </div>
         <div class="form-row">
-          <div class="form-group"><label class="fl">Precio Mayorista <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-wprice" placeholder="0.00" min="0" step="0.01" inputmode="decimal"></div>
+          <div class="form-group"><label class="fl">Precio Mayorista <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-wprice" placeholder="0.00" min="0" step="0.01" inputmode="decimal" oninput="_cpFicha()"></div>
           <div class="form-group"><label class="fl">A partir de <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-wqty" placeholder="6 uds" min="1" inputmode="numeric"></div>
         </div>
         <div class="form-group"><label class="fl">Unidades por bulto (tienda) <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-bulto" placeholder="Vacío = sin botón bulto" min="2" inputmode="numeric"></div>
-        <div class="form-group" style="margin-bottom:0"><label class="fl">Precio de Costo <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-cost" placeholder="0.00" min="0" step="0.01" inputmode="decimal"></div>
+        <div class="form-group" style="margin-bottom:0"><label class="fl">Precio de Costo <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-cost" placeholder="0.00" min="0" step="0.01" inputmode="decimal" oninput="_cpFicha()"></div>
+        <div id="p-cprom" style="display:none"></div>
       </div>
       <div class="form-row">
         <div class="form-group"><label class="fl">Stock actual <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-stock" placeholder="0" min="0" inputmode="numeric"></div>
@@ -4738,6 +4739,11 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.87', f:'29/12/2026', t:[
+    'Ingreso con foto: los descuentos que figuran abajo en la factura ("Galletitas 10%", "Café y yerbas") van a los productos que corresponden. Si no se sabe a cuáles, te lo pregunta y se acuerda para la próxima.',
+    'Descuento por la forma de pago que no figura en la factura: poné el porcentaje o lo que pagaste, y bajan todos los costos. La próxima vez te lo ofrece para ese proveedor.',
+    'Costo promedio: si en los últimos 30 días compraste un producto en más de un proveedor, la ficha muestra cuánto te salió en promedio y cuánto ganás. La alerta de bajo margen también lo tiene en cuenta.',
+  ]},
   {v:'4.22.86', f:'28/12/2026', t:[
     'Ingreso con foto: si el proveedor cuenta distinto que vos (2 bultos que para vos son 40 unidades), la app se da cuenta por tu último costo. Y si lo corregís, se acuerda para la próxima.',
     'Al cambiar las unidades, el costo se calcula solo con el importe de la factura.',
@@ -7035,6 +7041,8 @@ function openProd(id) {
     document.getElementById('p-venc').value = _pv.venc || '';
     document.getElementById('p-vencver').checked = !!(_pv.venc && _pv.vencVer);
     _vencFichaVer(); }
+  document.getElementById('p-margen-pct').value = '';
+  { const _cp = document.getElementById('p-cprom'); _cp.innerHTML = ''; try{ _cpFicha(); }catch(e){} }   // 4.22.87
   document.getElementById('mprod').classList.add('open');
 }
 // 4.22.31: la casilla de ½ solo aparece en productos de la categoría especial (si está activa)
@@ -7753,6 +7761,7 @@ function calcPrecioDesdeMargen() {
     const precio = cost * (1 + pct/100);
     document.getElementById('p-price').value = Math.round(precio);
   }
+  _cpFicha();
 }
 // Marcado manual e independiente del stock real. A diferencia del stock (que
 // se recalcula solo con compras/ventas), esto SOLO lo cambia el usuario
@@ -9701,7 +9710,7 @@ function iaElegirProveedor() {
 function iaPonerProveedor(id) {
   const pv = S.proveedores.find(function(p){ return p.id === id; }); if(!pv || !_ia) return;
   if(_ia.filas && _ia.tocado && id !== _ia.provId && !confirm('Se vuelven a armar los renglones y se pierde lo que corregiste. ¿Seguir?')) return;
-  _ia.provId = id; _ia.provNombre = pv.name; _ia.provPor = 'elegido por vos'; _ia.tocado = false;
+  _ia.provId = id; _ia.provNombre = pv.name; _ia.provPor = 'elegido por vos'; _ia.tocado = false; _ia.pago = null; _ia.pagoNo = false;
   _iaArmar(_ia.datos);
   iaRevisar();
 }
@@ -9790,6 +9799,9 @@ function _iaUnidades(i, p, variante, rec, sub) {
   if(bien(q) || !(antes > 0) || !(sub > 0) || !(cf > 0)) return { qty: q, por: '', antes: antes };
   const k = Math.round(sub / antes);
   if(k >= 1 && k !== q && (k % cf === 0 || cf % k === 0) && Math.abs(k * antes - sub) <= Math.max(sub * .002, k * .006)) return { qty: k, por: 'costo', antes: antes };
+  // o por bulto / por unidad, si solo asi queda cerca de tu ultimo costo
+  const n = [cf, cf * (+i.unidadesPorBulto || 1)].find(function(z){ return z !== q && bien(z); });
+  if(n) return { qty: n, por: 'costo', antes: antes };
   return { qty: q, por: '', antes: antes };
 }
 async function iaLeer() {
@@ -9799,7 +9811,7 @@ async function iaLeer() {
     const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = mal; r.readAsDataURL(esta.foto); });
     const res = await window._fbLeerFactura({ foto: b64, catalogo: _iaCatalogo(esta.provId), proveedor: esta.provNombre });
     if(_ia !== esta) return; // canceló mientras leía
-    _ia.datos = res.datos || {};
+    _ia.datos = _iaNormal(res.datos);
     { const g = res.gasto && Number(res.gasto.mes), mx = _iaGastoMax(); if(mx > 0 && g > mx) toast('⚠️ Leer facturas: este mes llevás ' + _iaUSD(g) + ' (aviso en ' + _iaUSD(mx) + ')'); }
     const det = _iaDetectarProveedor(_ia.datos);
     _ia.probables = det.lista;
@@ -9823,20 +9835,199 @@ async function iaLeer() {
   }
 }
 function _iaR2(n) { return Math.round(n * 100) / 100; }
+// ===== 4.22.87: descuentos =====
+// datos.descs = [{ texto, monto, idx (null = todos), seguro, toc }]. _ia.pago = { pct, no:[idx] }: no figura en la factura.
+function _iaNormal(d) {
+  const o = Object.assign({ items: [], total: 0, ajustesPie: 0 }, d || {});
+  o.items = (o.items || []).map(function(i){ return Object.assign({}, i); });
+  let aj = +o.ajustesPie || 0;
+  const L = (o.descuentos || []).map(function(x) {
+    const idx = [];
+    (x.renglones || []).forEach(function(r){ let n = o.items.findIndex(function(i){ return +i.n === +r; }); if(n < 0 && o.items.every(function(i){ return i.n == null; })) n = +r - 1; if(n >= 0 && n < o.items.length && idx.indexOf(n) < 0) idx.push(n); });
+    return _iaDescUbicar({ texto: String(x.texto || 'Descuento'), monto: Math.abs(+x.monto || 0), pct: Math.abs(+x.porcentaje || 0), cant: +x.cantidad || 0, idx: idx.length ? idx : null }, o.items);
+  }).filter(function(x){ return x.monto > 0; });
+  if(aj < 0) { L.push({ texto: 'Descuento general', monto: -aj, pct: 0, cant: 0, idx: null, seguro: true }); aj = 0; }
+  o.ajustesPie = aj;
+  // Se queda con la combinacion que da el total: a veces viene un "total ahorro", o ya estaban restados
+  const s = _iaSuma(o.items), t = +o.total || 0, da = function(l){ return t > 0 && Math.abs(s - l.reduce(function(a,x){ return a + x.monto; }, 0) + aj - t) <= 1; };
+  o.descs = L;
+  if(L.length && t > 0 && !da(L)) {
+    const n = L.findIndex(function(_, k){ return L.length > 1 && da(L.filter(function(_, m){ return m !== k; })); });
+    if(n >= 0) o.descs = L.filter(function(_, m){ return m !== n; }); else if(da([])) o.descs = [];
+  }
+  delete o.descuentos;
+  return o;
+}
+function _iaSuma(l) { return (l || []).reduce(function(a,i){ return a + (+i.subtotal || 0); }, 0); }
+// A que renglones va, comprobado con la cuenta (porcentaje sobre el importe). La cuenta manda sobre lo que se haya interpretado.
+function _iaDescUbicar(x, items) {
+  const sub = function(n){ return +items[n].subtotal || 0; }, tot = function(l){ return l.reduce(function(a,n){ return a + sub(n); }, 0); };
+  const todos = items.map(function(_, n){ return n; });
+  x.seguro = false;
+  if(x.pct > 0 && x.pct < 100) {
+    const base = x.monto / x.pct * 100, da = function(l){ return Math.abs(tot(l) - base) <= Math.max(.5, base * .001); };
+    if(x.idx && da(x.idx)) { x.seguro = true; return x; }
+    const uno = todos.filter(function(n){ return da([n]); });
+    if(uno.length === 1) { x.idx = uno; x.seguro = true; return x; }
+    if(uno.length > 1) { const u = uno.filter(function(n){ return +items[n].unidades === x.cant; }); x.idx = [(u.length ? u : uno)[0]]; x.seguro = u.length === 1; return x; }
+    if(!x.idx && da(todos)) { x.seguro = true; return x; }
+  } else if(x.idx) x.seguro = x.idx.length === 1;
+  if(!x.idx) x.seguro = /mercado ?pago|\bqr\b|efectivo|transfer|contado|general|total|tarjeta|d[eé]bito|cr[eé]dito|redondeo|cliente/i.test(x.texto);
+  if(x.idx && tot(x.idx) <= x.monto) { x.idx = null; x.seguro = false; }
+  return x;
+}
+// Importe final de cada renglon: factura - descuentos + impuestos del pie - descuento al pagar
+function _iaSubs(d, pago) {
+  const crudo = (d.items || []).map(function(i){ return +i.subtotal || 0; }), v = crudo.slice(), todos = v.map(function(_, n){ return n; });
+  (d.descs || []).forEach(function(x) {
+    const l = x.idx && x.idx.length ? x.idx : todos, base = l.reduce(function(a,n){ return a + v[n]; }, 0);
+    if(base > 0) { const f = Math.max(0, 1 - x.monto / base); l.forEach(function(n){ v[n] *= f; }); }
+  });
+  const suma = v.reduce(function(a,b){ return a + b; }, 0), aj = +d.ajustesPie || 0, total = +d.total || 0;
+  const coincide = total > 0 && Math.abs(suma + aj - total) <= 1;
+  // Los impuestos al pie se reparten en proporcion, solo si la cuenta cierra
+  const fa = coincide && suma > 0 ? (suma + aj) / suma : 1, desc = v.map(function(x, n){ return crudo[n] - x; });
+  let pm = 0; const fp = [];
+  todos.forEach(function(n) { v[n] *= fa; const f = pago && pago.no.indexOf(n) < 0 ? 1 - pago.pct / 100 : 1; fp[n] = f; pm += v[n] * (1 - f); desc[n] += v[n] * (1 - f); v[n] *= f; });
+  return { v: v, fp: fp, desc: desc, suma: suma, coincide: coincide, pagoMonto: pm };
+}
+function _iaDescClave(t) { return _iaClave(String(t || '').replace(/[\d%.,]+/g, ' ')); }
+// Lo que elegiste otras veces para ese mismo descuento de ese proveedor
+function _iaDescRecordar(d) {
+  const pv = S.proveedores.find(function(p){ return p.id === _ia.provId; }), m = (pv && pv.iaDesc) || {}; let cambio = false;
+  (d.descs || []).forEach(function(x) {
+    const r = m[_iaDescClave(x.texto)]; if(!r || x.toc || x.seguro) return;
+    const idx = _ia.filas.map(function(f, n){ return n; }).filter(function(n){ const id = _ia.filas[n].prodId; return id && r.si.indexOf(id) >= 0 || (x.idx && x.idx.indexOf(n) >= 0 && r.no.indexOf(id) < 0); });
+    const cono = _ia.filas.every(function(f){ return f.prodId && (r.si.indexOf(f.prodId) >= 0 || r.no.indexOf(f.prodId) >= 0); });
+    if(!idx.length || idx.reduce(function(a,n){ return a + (+d.items[n].subtotal || 0); }, 0) <= x.monto) return;
+    if(JSON.stringify(idx) !== JSON.stringify(x.idx) || cono) { x.idx = idx; x.seguro = cono; cambio = true; }
+  });
+  return cambio;
+}
+function _iaDescAprender() {
+  const pv = S.proveedores.find(function(p){ return p.id === _ia.provId; }); if(!pv) return;
+  const id = function(n){ return _ia.filas[n].prodId; }; let c = false;
+  (_ia.datos.descs || []).filter(function(x){ return x.toc && !x.mano && x.idx && x.idx.length; }).forEach(function(x) {
+    const k = _iaDescClave(x.texto); if(!k) return;
+    const m = Object.assign({}, pv.iaDesc), r = m[k] || { si: [], no: [] };
+    const si = x.idx.map(id).filter(Boolean), no = _ia.filas.map(function(_, n){ return n; }).filter(function(n){ return x.idx.indexOf(n) < 0; }).map(id).filter(function(v){ return v && si.indexOf(v) < 0; });
+    const junta = function(v, a, fuera){ return Array.from(new Set(v.filter(function(z){ return fuera.indexOf(z) < 0; }).concat(a))).slice(-80); };
+    m[k] = { si: junta(r.si, si, no), no: junta(r.no, no, si) }; pv.iaDesc = m; c = true;
+  });
+  if(_ia.pago) { pv.iaPago = { pct: Math.round(_ia.pago.pct * 100) / 100, no: _ia.pago.no.map(id).filter(Boolean) }; c = true; }
+  if(!c) return;
+  try{ _markDirty('proveedores', pv.id); }catch(e){}
+  try{ save(['proveedores']); }catch(e){}
+}
+function _iaDescHtml() {
+  const caja = function(ok, t){ const c = _iaColor({}, ok ? [] : [1]); return '<div class="ia-desc" style="border:1px solid ' + c[0] + ';background:' + c[1] + ';border-radius:14px;padding:12px;margin-bottom:10px;font-size:13.5px;line-height:1.4;color:var(--text)">' + t + '</div>'; };
+  const bt = function(js, t){ return '<button onclick="' + js + '" style="border:1px solid var(--border);background:#fff;border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;cursor:pointer;color:var(--accent);font-family:inherit">' + t + '</button>'; };
+  const nom = function(n){ const f = _ia.filas[n], p = S.products.find(function(x){ return x.id === f.prodId; }); return escH(p ? p.name : f.texto); };
+  const lista = function(l){ return l.slice(0,4).map(nom).join(', ') + (l.length > 4 ? ' y ' + (l.length - 4) + ' más' : ''); };
+  let h = (_ia.datos.descs || []).map(function(x, k) {
+    const a = x.idx && x.idx.length;
+    return caja(x.seguro, '<div style="display:flex;justify-content:space-between;gap:10px;font-weight:800;font-size:14.5px"><span>' + (x.seguro ? '<span style="color:#0b7a5a">✓ </span>' : '') + '🏷️ ' + escH(x.texto) + '</span><span style="white-space:nowrap">−' + _iaPlata(x.monto) + '</span></div>'
+      + '<div style="margin-top:3px;color:' + (x.seguro ? 'var(--text3)' : '#8a4b00') + '">' + (a ? (x.seguro ? 'Va a: ' : 'Creo que va a: ') + lista(x.idx) + '.' + (x.seguro ? '' : ' Fijate que esté bien.') : x.seguro ? 'Repartido entre todos los productos.' : 'No sé a qué productos va: por ahora está repartido entre todos.') + '</div>'
+      + '<div style="display:flex;gap:8px;margin-top:9px">' + (x.seguro ? '' : a ? bt('iaDescOk(' + k + ')', '✓ Está bien') : '') + bt('iaDescElegir(' + k + ')', a || x.seguro ? 'Cambiar productos' : 'Elegir productos') + (x.mano ? bt('iaDescSacar(' + k + ')', 'Quitar') : '') + '</div>');
+  }).join('');
+  const pv = S.proveedores.find(function(p){ return p.id === _ia.provId; }), r = pv && pv.iaPago;
+  if(_ia.pago) h += caja(true, '<div style="display:flex;justify-content:space-between;gap:10px;font-weight:800;font-size:14.5px"><span><span style="color:#0b7a5a">✓ </span>💳 Descuento al pagar ' + _iaPct(_ia.pago.pct) + '</span><span style="white-space:nowrap">−' + _iaPlata(_ia.pagoMonto) + '</span></div>'
+      + '<div style="margin-top:3px;color:var(--text3)">Factura ' + _iaPlata(_ia.totalFact) + ' → pagás ' + _iaPlata(_ia.total) + '.' + (_ia.pago.no.length ? ' No entran: ' + lista(_ia.pago.no) + '.' : '') + '</div>'
+      + '<div style="display:flex;gap:8px;margin-top:9px">' + bt('iaPagoAbrir()', 'Cambiar') + bt('iaPagoSacar()', 'Quitar') + '</div>');
+  else if(r && r.pct > 0 && !_ia.pagoNo) h += caja(false, '<b>💳 La última vez en ' + escH(_ia.provNombre) + ' tuviste ' + _iaPct(r.pct) + ' de descuento al pagar.</b> ¿Esta también?'
+      + '<div style="display:flex;gap:8px;margin-top:9px">' + bt('iaPagoSugerido()', 'Sí, aplicar ' + _iaPct(r.pct)) + bt('_ia.pagoNo=true;iaRevisar()', 'Hoy no') + '</div>');
+  return h + '<button onclick="iaDescNuevo()" style="' + _IA_ESTILO + ';background:transparent;color:var(--accent);border:1.5px dashed var(--border);font-size:13.5px;padding:11px;margin-bottom:10px">🏷️ + Agregar un descuento</button>';
+}
+function _iaPct(n) { return (Math.round(n * 100) / 100).toLocaleString('es-AR') + '%'; }
+function _iaRearmar() { _ia.tocado = true; _iaArmar(_ia.datos, _ia.filas); iaRevisar(); }
+function iaDescOk(k) { const x = _ia.datos.descs[k]; if(!x) return; x.seguro = true; x.toc = true; _ia.tocado = true; iaRevisar(); }
+function iaDescSacar(k) { _ia.datos.descs.splice(k, 1); _iaRearmar(); }
+function iaPagoSacar() { _ia.pago = null; _ia.pagoNo = true; _iaRearmar(); }
+function iaPagoSugerido() {
+  const r = (S.proveedores.find(function(p){ return p.id === _ia.provId; }) || {}).iaPago; if(!r) return;
+  _ia.pago = { pct: r.pct, no: _ia.filas.map(function(_, n){ return n; }).filter(function(n){ return (r.no || []).indexOf(_ia.filas[n].prodId) >= 0; }) };
+  _iaRearmar();
+}
+function iaDescNuevo() {
+  _iaModal('<div style="font-size:18px;font-weight:800">¿Qué descuento es?</div>'
+    + '<button onclick="iaRevisar();iaPagoAbrir()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff;padding:18px">💳 Por la forma de pago<div style="font-size:13px;font-weight:500">No figura en la factura: pagás menos de lo que dice</div></button>'
+    + '<button onclick="iaRevisar();iaDescElegir(-1)" style="' + _IA_ESTILO + ';background:var(--surface);color:var(--accent);border:2px solid var(--accent);padding:16px">🧾 Está en la factura<div style="font-size:13px;font-weight:500">Figura en el papel y no lo tomó</div></button>'
+    + '<button onclick="iaRevisar()" style="' + _IA_ESTILO + ';background:transparent;color:var(--text3)">Volver</button>');
+}
+// Pantalla para elegir productos (sirve para los dos descuentos). Usa el id de iaBuscar: el boton atras la cierra.
+let _iaDs = null;
+function _iaDescPantalla(titulo, arriba, marcados, boton) {
+  const sub = _iaDs.base, d = document.createElement('div');
+  d.id = 'ia-buscar';
+  d.style.cssText = 'position:fixed;inset:0;z-index:10001;background:var(--surface);display:flex;flex-direction:column';
+  d.innerHTML = '<div style="padding:14px 16px;border-bottom:1px solid var(--border)"><div style="font-size:18px;font-weight:800;margin-bottom:8px">' + titulo + '</div>' + arriba + '</div>'
+    + '<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 16px;font-size:13px;color:var(--text3)"><span>Tildá los productos que tienen el descuento</span><button onclick="_iaDescTodos()" style="background:none;border:none;color:var(--accent2);font-weight:700;font-size:13px;padding:8px 0 8px 10px;white-space:nowrap;cursor:pointer;font-family:inherit">Todos / ninguno</button></div>'
+    + '<div style="flex:1;overflow-y:auto">' + _ia.filas.map(function(f, n){ const p = S.products.find(function(x){ return x.id === f.prodId; });
+        return '<label style="display:flex;align-items:center;gap:12px;padding:11px 16px;border-top:1px solid var(--border);cursor:pointer"><input type="checkbox" class="ia-dc" data-n="' + n + '" ' + (marcados(n) ? 'checked' : '') + ' onchange="_iaDescCalc()" style="width:22px;height:22px;flex:none"><span style="flex:1;font-size:14px;font-weight:600">' + escH(p ? p.name : f.texto) + '</span><span style="font-size:13px;color:var(--text3)">' + _iaPlata(sub[n]) + '</span></label>'; }).join('') + '</div>'
+    + '<div style="padding:10px 16px 14px;border-top:1px solid var(--border)"><div id="ia-dres" style="font-size:14px;font-weight:700;margin-bottom:8px;text-align:center;min-height:20px"></div><div style="display:flex;gap:8px"><button onclick="document.getElementById(\'ia-buscar\').remove()" style="' + _IA_ESTILO + ';background:transparent;color:var(--text3);font-size:14px">Cancelar</button><button onclick="' + boton + '" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff">Aplicar</button></div></div>';
+  _iaOv().appendChild(d);
+  _iaDescCalc();
+}
+function _iaDescMarcados() { return Array.from(document.querySelectorAll('.ia-dc')).filter(function(c){ return c.checked; }).map(function(c){ return +c.dataset.n; }); }
+function _iaDescTodos() { const l = Array.from(document.querySelectorAll('.ia-dc')), v = !l.every(function(c){ return c.checked; }); l.forEach(function(c){ c.checked = v; }); _iaDescCalc(); }
+const _IA_DIN = 'width:100%;box-sizing:border-box;height:46px;text-align:center;font-size:18px;font-weight:800;border:1.5px solid var(--accent2);border-radius:12px;background:#fff;color:var(--accent);font-family:inherit';
+function iaDescElegir(k) {
+  const x = _ia.datos.descs[k], sin = Object.assign({}, _ia.datos, { ajustesPie: 0, descs: (_ia.datos.descs || []).filter(function(_, n){ return k >= 0 && n < k; }) });
+  _iaDs = { tipo: 'fact', k: k, base: _iaSubs(sin, null).v, tot: (x && x.monto) || 0 };
+  _iaDescPantalla(x ? '🏷️ ' + escH(x.texto) : '🧾 Descuento de la factura',
+    '<label style="font-size:12.5px;color:var(--text3)">Cuánto descuenta, en pesos<input id="ia-dm" type="number" inputmode="decimal" step="any" value="' + (x ? x.monto : '') + '" onfocus="this.select()" oninput="_iaDescCalc()" style="' + _IA_DIN + '"></label>',
+    function(n){ return !!(x && x.idx && x.idx.indexOf(n) >= 0) || !!(x && !x.idx && x.seguro); }, 'iaDescAplicar()');
+}
+function iaPagoAbrir() {
+  const r = _iaSubs(_ia.datos, null), pg = _ia.pago, pv = S.proveedores.find(function(p){ return p.id === _ia.provId; }), sug = pg ? pg.pct : ((pv && pv.iaPago) || {}).pct;
+  _iaDs = { tipo: 'pago', base: r.v, tot: r.v.reduce(function(a,b){ return a + b; }, 0), ult: 'pct', pct: sug || 0 };
+  _iaDescPantalla('💳 Descuento al pagar',
+    '<div style="font-size:13px;color:var(--text3);margin-bottom:8px">La factura dice <b>' + _iaPlata(_ia.totalFact || _iaDs.tot) + '</b>. Completá uno de los dos:</div><div style="display:flex;gap:10px"><label style="flex:1;font-size:12.5px;color:var(--text3)">Descuento %<input id="ia-dp" type="number" inputmode="decimal" step="any" value="' + (sug ? Math.round(sug*100)/100 : '') + '" onfocus="this.select()" oninput="_iaDs.ult=\'pct\';_iaDs.pct=parseFloat(this.value)||0;_iaDescCalc()" style="' + _IA_DIN + '"></label>'
+    + '<label style="flex:1.4;font-size:12.5px;color:var(--text3)">o lo que pagaste $<input id="ia-dt" type="number" inputmode="decimal" step="any" onfocus="this.select()" oninput="_iaDs.ult=\'tot\';_iaDs.pago=parseFloat(this.value)||0;_iaDescCalc()" style="' + _IA_DIN + '"></label></div>',
+    function(n){ return !pg || pg.no.indexOf(n) < 0; }, 'iaPagoAplicar()');
+}
+function _iaDescCalc() {
+  const l = _iaDescMarcados(), base = l.reduce(function(a,n){ return a + _iaDs.base[n]; }, 0), el = document.getElementById('ia-dres'); let t = '', ok = false;
+  if(_iaDs.tipo === 'pago') {
+    if(_iaDs.ult === 'tot') { _iaDs.pct = base > 0 && _iaDs.pago > 0 ? (_iaDs.tot - _iaDs.pago) / base * 100 : 0; document.getElementById('ia-dp').value = _iaDs.pct > 0 ? Math.round(_iaDs.pct * 100) / 100 : ''; }
+    else document.getElementById('ia-dt').value = _iaDs.pct > 0 && base > 0 ? _iaR2(_iaDs.tot - base * _iaDs.pct / 100) : '';
+    ok = _iaDs.pct > 0 && _iaDs.pct < 100 && l.length > 0;
+    t = ok ? 'Descuento ' + _iaPct(_iaDs.pct) + ': −' + _iaPlata(base * _iaDs.pct / 100) + ' en ' + l.length + (l.length === 1 ? ' producto' : ' productos') : _iaDs.ult === 'tot' && _iaDs.pago > 0 ? 'Revisá el importe: tiene que ser menor al de la factura' : 'Poné el porcentaje o lo que pagaste';
+  } else {
+    const m = parseFloat(document.getElementById('ia-dm').value) || 0;
+    ok = m > 0 && base > m;
+    t = !(m > 0) ? 'Poné cuánto descuenta' : !l.length ? 'Tildá al menos un producto' : !ok ? 'El descuento es más grande que esos productos' : 'Es un ' + _iaPct(m / base * 100) + ' de ' + _iaPlata(base) + ' (' + l.length + (l.length === 1 ? ' producto)' : ' productos)');
+  }
+  _iaDs.ok = ok; el.textContent = t; el.style.color = ok ? '#0b7a5a' : '#8a4b00';
+}
+function iaDescAplicar() {
+  if(!_iaDs.ok) { toast(document.getElementById('ia-dres').textContent); return; }
+  const l = _iaDescMarcados(), m = parseFloat(document.getElementById('ia-dm').value) || 0;
+  let x = _ia.datos.descs[_iaDs.k];
+  if(!x) { x = { texto: 'Descuento agregado', mano: true }; _ia.datos.descs.push(x); }
+  x.monto = m; x.idx = l.length === _ia.filas.length ? null : l; x.seguro = true; x.toc = true;
+  _iaRearmar();
+}
+function iaPagoAplicar() {
+  if(!_iaDs.ok) { toast(document.getElementById('ia-dres').textContent); return; }
+  const l = _iaDescMarcados();
+  _ia.pago = { pct: _iaDs.pct, no: _ia.filas.map(function(_, n){ return n; }).filter(function(n){ return l.indexOf(n) < 0; }) };
+  _iaRearmar();
+}
 function _iaArmar(d, previas) {
-  const items = (d && d.items) || [];
-  const suma = items.reduce((s,i)=>s+(+i.subtotal||0),0);
-  const ajuste = +d.ajustesPie || 0, total = +d.total || 0;
-  const coincide = total > 0 && Math.abs(suma + ajuste - total) <= 1;
-  // Los descuentos o impuestos al pie se reparten en proporcion, solo si la cuenta cierra
-  const factor = (coincide && suma > 0) ? (suma + ajuste) / suma : 1;
-  _ia.total = total; _ia.suma = suma; _ia.coincide = coincide; _ia.factor = factor;
+  _iaFilas(d, previas);
+  if(_iaDescRecordar(d)) _iaFilas(d, previas);
+}
+function _iaFilas(d, previas) {
+  const items = d.items || [], r = _iaSubs(d, _ia.pago), subs = r.v;
+  _ia.totalFact = +d.total || 0; _ia.pagoMonto = r.pagoMonto; _ia.total = _ia.totalFact > 0 ? _iaR2(_ia.totalFact - r.pagoMonto) : 0;
+  _ia.suma = r.suma; _ia.coincide = r.coincide;
   const indice = _iaIndice();
   _ia.filas = items.map((i, n) => {
-    const sub = (+i.subtotal||0) * factor;
+    const sub = subs[n], fp = r.fp[n], desc = r.desc[n];
     // al agregar otra hoja, lo que ya corregiste queda como estaba
     const pre = previas && previas[n];
-    if(pre && pre.toc) { pre.sub = sub; if(!pre.costMano && pre.qty > 0) pre.cost = _iaR2(sub / pre.qty); return pre; }
+    if(pre && pre.toc) { if(!pre.costMano) { if(pre.qty > 0) pre.cost = _iaR2(sub / pre.qty); } else if(pre.fp !== fp) pre.cost = _iaR2(pre.cost / (pre.fp || 1) * fp); pre.sub = sub; pre.fp = fp; pre.desc = desc; return pre; }
     let duda = String(i.duda||'');
     let p = S.products.find(x=>x.id===i.productoId), variante = String(i.variante||''), seguro = !!i.seguro;
     const rec = _iaRecordado(_ia.provId, i.codigo, i.texto);
@@ -9850,16 +10041,16 @@ function _iaArmar(d, previas) {
     const u = _iaUnidades(i, p, variante, rec, sub), qty = u.qty, cf = +i.cantidadFactura || 0;
     const cost = qty > 0 ? _iaR2(sub / qty) : 0;
     const igual = u.antes > 0 && Math.abs(cost - u.antes) / u.antes <= .005;
-    if(u.por === 'costo') { seguro = false; duda = 'La factura dice ' + cf + ' y lo pasé a ' + qty + ' unidades, que da tu último costo. Fijate que esté bien.'; }
+    if(u.por === 'costo') { seguro = false; duda = 'La factura dice ' + cf + ' y puse ' + qty + (qty === 1 ? ' unidad' : ' unidades') + ', por tu último costo. Fijate que esté bien.'; }
     // ya lo confirmaste antes y el costo (o las unidades) coincide: no hace falta volver a preguntar
     else if(rec && p && rec.prodId === p.id && (igual || (u.por === 'recordado' && qty !== (+i.unidades||0)))) { seguro = true; duda = ''; }
     if(i.repe) { seguro = false; duda = '¿Está repetido? También figura en la otra hoja.'; }
-    return { texto: String(i.texto||''), codigo: String(i.codigo||''), prodId: p ? p.id : '', variante, qty, cost, duda, seguro, cf, sub, casa: false, nuevo: false };
+    return { texto: String(i.texto||''), codigo: String(i.codigo||''), prodId: p ? p.id : '', variante, qty, cost, duda, seguro, cf, sub, fp, desc, casa: false, nuevo: false };
   });
 }
 function _iaNota(f) {
   const x = f.cf > 0 ? f.qty / f.cf : 0;
-  return x > 1 && Math.abs(x - Math.round(x)) < 1e-6 ? f.cf + (f.cf === 1 ? ' bulto de ' : ' bultos de ') + Math.round(x) + ' = ' + f.qty + ' unidades' : '';
+  return [x > 1 && Math.abs(x - Math.round(x)) < 1e-6 ? f.cf + (f.cf === 1 ? ' bulto de ' : ' bultos de ') + Math.round(x) + ' = ' + f.qty + ' unidades' : '', f.desc > .5 ? 'Ya con −' + _iaPlata(f.desc) + ' de descuento' : ''].filter(Boolean).join(' · ');
 }
 // Lo que se va a cargar contra el total de la factura (con la tolerancia del redondeo de los costos)
 function _iaCuenta() {
@@ -9869,16 +10060,17 @@ function _iaCuenta() {
 }
 function _iaCabHtml() {
   const c = _iaCuenta(), b = function(bg, col, t){ return '<div style="background:' + bg + ';color:' + col + ';padding:10px 16px;font-size:14px;font-weight:700">' + t + '</div>'; };
+  if(c.ok && _ia.pago) return b('#d9f5ee', '#0b5f56', '✓ La suma da lo que pagaste: ' + _iaPlata(_ia.total));
   if(c.ok) return b('#d9f5ee', '#0b5f56', '✓ La suma da el total de la factura: ' + _iaPlata(_ia.total));
   if(!(_ia.total > 0)) return b('#fee2e2', '#991b1b', '⚠️ No pude leer el total. Los renglones suman ' + _iaPlata(c.car + c.casa) + '. Revisá contra el papel.');
-  return b('#fee2e2', '#991b1b', '⚠️ No coincide: los renglones suman ' + _iaPlata(c.car + c.casa) + ' y la factura dice ' + _iaPlata(_ia.total) + '. Revisá contra el papel.');
+  return b('#fee2e2', '#991b1b', '⚠️ No coincide: los renglones suman ' + _iaPlata(c.car + c.casa) + (_ia.pago ? ' y con el descuento tendría que dar ' : ' y la factura dice ') + _iaPlata(_ia.total) + '. Revisá contra el papel.');
 }
 function _iaPieHtml() {
   const c = _iaCuenta();
   return '<span>A cargar: <b>' + _iaPlata(c.car) + '</b></span>' + (c.casa ? '<span>Para casa: <b>' + _iaPlata(c.casa) + '</b></span>' : '');
 }
 function _iaSubHtml() {
-  const mirar = _ia.filas.filter(function(f){ return !f.casa && _iaAvisos(f).length; }).length;
+  const mirar = _ia.filas.filter(function(f){ return !f.casa && _iaAvisos(f).length; }).length + (_ia.datos.descs || []).filter(function(x){ return !x.seguro; }).length;
   return (_ia.provPor ? 'Proveedor ' + escH(_ia.provPor) : 'Leído de la foto') + ' · ' + _ia.filas.length + ' renglones' + (mirar ? ' · <b style="color:#8a4b00">' + mirar + ' para mirar</b>' : ' · <b style="color:#0b7a5a">✓ todo bien</b>');
 }
 function _iaColor(f, av) { return f.casa ? ['var(--border)', 'var(--surface)'] : av.length ? ['#e0a82e', '#fff4d6'] : ['#3bb58f', '#e3f7ee']; }
@@ -9938,7 +10130,7 @@ function iaRevisar() {
     + '<div style="flex:1"><div style="font-size:17px;font-weight:800">' + escH(_ia.provNombre) + (_ia.destino === 'nc' ? ' <button onclick="iaElegirProveedor()" style="background:none;border:none;color:var(--accent2);font-size:13px;font-weight:700;text-decoration:underline;cursor:pointer;font-family:inherit;padding:4px">Cambiar</button>' : '') + '</div><div id="ia-sub" style="font-size:12.5px;color:var(--text3)">' + _iaSubHtml() + '</div></div>'
     + '<button onclick="iaVerFoto()" style="background:var(--surface2);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font-size:13px;font-weight:700;cursor:pointer;color:var(--text)">Ver foto</button></div>'
     + otro + cab
-    + '<div id="ia-scroll" style="flex:1;overflow-y:auto;padding:12px">' + faltan + filas + hoja + '</div>'
+    + '<div id="ia-scroll" style="flex:1;overflow-y:auto;padding:12px">' + faltan + _iaDescHtml() + filas + hoja + '</div>'
     + '<div style="padding:10px 16px 14px;background:var(--surface);border-top:1px solid var(--border)">'
     + '<div id="ia-pie" style="display:flex;justify-content:space-between;font-size:14px;margin-bottom:8px">' + _iaPieHtml() + '</div>'
     + '<button onclick="iaPasar()" style="' + _IA_ESTILO + ';background:var(--accent);color:#fff">Pasar a la compra</button></div>';
@@ -10004,12 +10196,11 @@ async function iaLeerHoja(blob) {
     const b64 = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = mal; r.readAsDataURL(blob); });
     const res = await window._fbLeerFactura({ foto: b64, catalogo: _iaCatalogo(esta.provId), proveedor: esta.provNombre });
     if(!sigue()) return;
-    const d = res.datos || {};
+    const d = _iaNormal(res.datos);
     if(!(d.items||[]).length && !(+d.total > 0)) throw new Error('No encontré renglones en esa foto.');
     const det = _iaDetectarProveedor(d);
     if(det.seguro && det.id !== esta.provId && !confirm('Esta hoja parece de ' + ((S.proveedores.find(p=>p.id===det.id)||{}).name||'otro proveedor') + '. ¿Agregarla igual?')) { iaRevisar(); return; }
-    const sola = (d.items||[]).reduce((t,i)=>t+(+i.subtotal||0),0);
-    if(esta.coincide && +d.total > 0 && sola > 0 && Math.abs(sola + (+d.ajustesPie||0) - d.total) <= 1
+    if(esta.coincide && d.items.length && _iaSubs(d, null).coincide
       && !confirm('Parece otra factura completa, de ' + _iaPlata(+d.total) + ', y no una hoja de la misma. ¿Sumarla igual en esta compra?')) { iaRevisar(); return; }
     const foto = await _iaPegarFotos(esta.foto, blob);
     if(!sigue()) return;
@@ -10033,11 +10224,11 @@ function _iaUnirHojas(a, b) {
   const ia = a.items || [], ib = (b.items || []).map(function(i){ return Object.assign({}, i); });
   const k = function(i){ return _iaClave(i.texto) + '|' + (+i.cantidadFactura||0) + '|' + (+i.subtotal||0); };
   const quedan = ia.map(k), rep = ib.map(function(i){ const n = quedan.indexOf(k(i)); if(n < 0) return false; quedan.splice(n, 1); return true; });
-  const sum = function(l){ return l.reduce(function(t,i){ return t + (+i.subtotal||0); }, 0); };
-  const ta = +a.total||0, tb = +b.total||0, ja = +a.ajustesPie||0, jb = +b.ajustesPie||0;
+  const ta = +a.total||0, tb = +b.total||0, ja = +a.ajustesPie||0, jb = +b.ajustesPie||0, da = a.descs || [], db = b.descs || [];
   const cierra = function(l){
-    const s = sum(ia) + sum(l);
-    for(const t of [tb, ta, ta + tb]) for(const j of [jb, ja, ja + jb, 0]) if(t > 0 && Math.abs(s + j - t) <= 1) return { t: t, j: j };
+    const s = _iaSuma(ia) + _iaSuma(l);
+    for(const t of [tb, ta, ta + tb]) for(const j of [jb, ja, ja + jb, 0]) for(const q of [[da, db], [[], db], [da, []], [[], []]])
+      if(t > 0 && Math.abs(s - q[0].concat(q[1]).reduce(function(x,y){ return x + y.monto; }, 0) + j - t) <= 1) return { t: t, j: j, a: q[0], b: q[1] };
     return null;
   };
   let l = ib, c = cierra(ib), quitados = 0;
@@ -10045,7 +10236,14 @@ function _iaUnirHojas(a, b) {
     const sin = ib.filter(function(_, n){ return !rep[n]; }), c2 = cierra(sin);
     if(c2) { c = c2; l = sin; quitados = ib.length - sin.length; } else ib.forEach(function(i, n){ if(rep[n]) i.repe = true; });
   }
-  return { d: Object.assign({}, a, { items: ia.concat(l), total: c ? c.t : Math.max(ta, tb), ajustesPie: c ? c.j : (tb >= ta ? jb : ja), cuit: a.cuit || b.cuit, proveedorFactura: a.proveedorFactura || b.proveedorFactura }), desde: ia.length, nuevos: l.length, quitados: quitados };
+  const items = ia.concat(l);
+  // Un descuento de la segunda hoja puede ser de productos de la primera: se vuelve a ubicar mirando las dos
+  const mov = (c ? c.b : db).map(function(x) {
+    const idx = (x.idx || []).map(function(n){ const z = l.indexOf(ib[n]); return z >= 0 ? ia.length + z : ia.findIndex(function(i){ return k(i) === k(ib[n]); }); }).filter(function(n){ return n >= 0; });
+    return _iaDescUbicar(Object.assign({}, x, { idx: idx.length ? idx : null }), items);
+  });
+  const des = (c ? c.a : da).map(function(x){ return x.toc || x.seguro ? x : _iaDescUbicar(Object.assign({}, x), items); }).concat(mov);
+  return { d: Object.assign({}, a, { items: items, descs: des, total: c ? c.t : Math.max(ta, tb), ajustesPie: c ? c.j : (tb >= ta ? jb : ja), cuit: a.cuit || b.cuit, proveedorFactura: a.proveedorFactura || b.proveedorFactura }), desde: ia.length, nuevos: l.length, quitados: quitados };
 }
 // La compra guarda una sola foto: las hojas quedan una debajo de la otra
 async function _iaPegarFotos(a, b) {
@@ -10104,7 +10302,7 @@ function iaPasar() {
   if(!usados.length) { toast('No hay renglones para cargar'); return; }
   const mal = usados.find(f => { const p = S.products.find(x=>x.id===f.prodId); return (!p && !f.nuevo) || (p && (p.variantes||[]).length && !f.variante) || !(f.qty > 0) || !(f.cost > 0); });
   if(mal) { toast('Completá "' + mal.texto.slice(0,30) + '" o marcalo para casa'); return; }
-  { const c = _iaCuenta(); if(!c.ok && !confirm(_ia.total > 0 ? 'Los renglones suman ' + _iaPlata(c.car + c.casa) + ' y la factura dice ' + _iaPlata(_ia.total) + '. ¿Pasar igual?' : 'No pude leer el total de la factura. ¿Pasar igual?')) return; }
+  { const c = _iaCuenta(); if(!c.ok && !confirm(_ia.total > 0 ? 'Los renglones suman ' + _iaPlata(c.car + c.casa) + (_ia.pago ? ' y con el descuento tendría que dar ' : ' y la factura dice ') + _iaPlata(_ia.total) + '. ¿Pasar igual?' : 'No pude leer el total de la factura. ¿Pasar igual?')) return; }
   // Renglones del mismo producto se juntan (costo promedio)
   const grupos = new Map();
   usados.forEach((f,n) => {
@@ -10114,7 +10312,7 @@ function iaPasar() {
     else grupos.set(key, { qty: f.qty, cost: f.cost, txtProv: f.texto, codProv: f.codigo, cantFact: f.cf || 0, prodId: f.prodId, variante: f.variante, nombre: f.texto });
   });
   const datos = _ia;
-  if(!datos.otroProv) _iaAprenderProveedor(datos.provId, datos.datos);
+  if(!datos.otroProv) { _iaAprenderProveedor(datos.provId, datos.datos); try{ _iaDescAprender(); }catch(e){ console.warn(e); } }
   if(datos.destino === 'lista') {
     window._listaCompraItems = Array.from(grupos.values()).map(g => {
       const p = S.products.find(x=>x.id===g.prodId);
@@ -12087,6 +12285,69 @@ function saveCfgVenc() {
   try{ updDash(); }catch(e){}
 }
 // ===== FIN VENCIMIENTO =====
+// ===== 4.22.87: costo promedio de los ultimos 30 dias (solo si se compro en mas de un proveedor) =====
+// Es informativo: no toca p.cost ni los precios.
+let _cpIdx = null;
+function _cpIndice() {
+  if(_cpIdx) return _cpIdx;
+  const desde = _invDiaSuma(localDateStr(), -30), m = new Map();
+  (S.compras || []).forEach(function(c) {
+    if(!c || c.draft) return;
+    (c.items || []).forEach(function(i) {
+      if(!i.prodId || !(i.qty > 0) || !(i.cost > 0)) return;
+      let l = m.get(i.prodId); if(!l) m.set(i.prodId, l = []);
+      l.push({ f: String(c.date || ''), ts: c.ts || 0, pv: c.provId || c.provName || '', nom: c.provName || '', q: Number(i.qty), c: Number(i.cost), en: String(c.date || '') >= desde });
+    });
+  });
+  _cpIdx = m; setTimeout(function(){ _cpIdx = null; }, 0);   // dura solo el dibujo en curso
+  return m;
+}
+function _costoProm(p) {
+  const todas = (p && _cpIndice().get(p.id)) || [], mes = todas.filter(function(x){ return x.en; });
+  if(new Set(mes.map(function(x){ return x.pv; })).size < 2) return null;
+  // Mediana por unidades: lo que da el doble o la mitad es un bulto cargado como unidad (o al reves), no un precio
+  const o = mes.slice().sort(function(a,b){ return a.c - b.c; }), mitad = o.reduce(function(t,x){ return t + x.q; }, 0) / 2;
+  let ac = 0, med = 0; for(const x of o) { ac += x.q; if(ac >= mitad) { med = x.c; break; } }
+  const raro = function(x){ return x.c >= med * 2 || x.c <= med / 2; }, L = mes.filter(function(x){ return !raro(x); });
+  const g = new Map();
+  L.forEach(function(x) {
+    let e = g.get(x.pv); if(!e) g.set(x.pv, e = { pv: x.pv, nom: x.nom, q: 0, t: 0, ult: null });
+    e.q += x.q; e.t += x.q * x.c; if(!e.ult || x.f > e.ult.f || (x.f === e.ult.f && x.ts >= e.ult.ts)) e.ult = x;
+  });
+  const provs = Array.from(g.values()).sort(function(a,b){ return b.q - a.q; });
+  if(provs.length < 2) return null;
+  const q = provs.reduce(function(t,e){ return t + e.q; }, 0), prom = provs.reduce(function(t,e){ return t + e.t; }, 0) / q;
+  // Si el habitual (al que mas le compraste) aumento, el promedio quedo atrasado: vale su ultimo costo
+  const h = provs[0], u = h.ult, ant = todas.filter(function(x){ return x.pv === h.pv && x !== u && !raro(x) && (x.f < u.f || (x.f === u.f && x.ts < u.ts)); }).sort(function(a,b){ return b.f.localeCompare(a.f) || b.ts - a.ts; }).find(function(x){ return Math.abs(x.c - u.c) / u.c > .01; });
+  const subio = !!ant && u.c > ant.c * 1.01 && u.c > prom * 1.005;
+  const ficha = Number(p.cost) || 0, max = Math.max.apply(null, L.map(function(x){ return x.c; }));
+  const masAlto = ficha > max * 1.005 && ficha < med * 2;   // lo subiste a mano en la ficha
+  return { prom: _iaR2(prom), q: q, provs: provs, subio: subio, masAlto: masAlto, antes: ant ? ant.c : 0, ref: masAlto ? ficha : subio ? u.c : _iaR2(prom), raras: mes.length - L.length };
+}
+// Costo de la alerta: el mas alto entre el ultimo y el promedio (el promedio suma avisos, nunca saca)
+function _mgCosto(p) { const c = _costoProm(p), u = Number(p && p.cost) || 0; return c ? Math.max(c.ref, u) : u; }
+function _cpCant(q) { return (Math.round(q * 100) / 100).toLocaleString('es-AR'); }
+function _cpFicha() {
+  const el = document.getElementById('p-cprom'); if(!el) return;
+  const p = S.editId ? S.products.find(function(x){ return x.id === S.editId; }) : null, n = function(i){ return parseFloat(document.getElementById(i).value) || 0; };
+  const c = p ? _costoProm(Object.assign({}, p, { cost: n('p-cost') })) : null;
+  if(!c) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const abierto = !!el.querySelector('details[open]'), v = n('p-price'), w = n('p-wprice'), pct = n('p-margen-pct'), lim = _margenCfg().pct;
+  const col = function(x){ return x < c.ref ? '#b91c1c' : _margenPct(x, c.ref) < lim ? '#8a4b00' : '#0b7a4b'; };
+  const lin = function(t, x){ return x > 0 ? '<div style="color:' + col(x) + ';font-weight:700">' + t + _margenTxt(x, c.ref) + '</div>' : ''; };
+  const sug = pct > 0 ? Math.round(c.ref * (1 + pct / 100)) : 0;
+  const alto = c.subio || c.masAlto;
+  el.style.display = '';
+  el.innerHTML = '<div style="background:var(--surface);border:1px solid ' + (alto ? '#e0a82e' : 'var(--border)') + ';border-radius:12px;padding:11px 12px;margin-top:10px;font-size:13.5px;line-height:1.5;color:var(--text)">'
+    + '<div style="font-size:14.5px;font-weight:800">📊 Promedio 30 días: $' + _margenNum(c.prom) + '</div>'
+    + (c.masAlto ? '<div style="color:#8a4b00;font-weight:700">El costo de la ficha es más alto que todo lo que pagaste: se usa ese ($' + _margenNum(c.ref) + ').</div>'
+      : c.subio ? '<div style="color:#8a4b00;font-weight:700">Aumentó: ' + escH(c.provs[0].nom) + ' pasó de $' + _margenNum(c.antes) + ' a $' + _margenNum(c.ref) + '. Usá ese costo.</div>' : '')
+    + lin(w > 0 ? 'Minorista: ' : '', v) + lin('Mayorista: ', w)
+    + (sug && sug !== v ? '<button type="button" onclick="document.getElementById(\'p-price\').value=' + sug + ';_cpFicha()" style="margin-top:8px;border:1px solid var(--border);background:var(--surface2);border-radius:10px;padding:9px 12px;font-size:13px;font-weight:700;color:var(--accent);cursor:pointer;font-family:inherit">Para ganar ' + _margenNum(pct) + '%: usar $' + sug.toLocaleString('es-AR') + '</button>' : '')
+    + '<details' + (abierto ? ' open' : '') + ' style="margin-top:6px"><summary style="cursor:pointer;font-weight:700;color:var(--accent2);padding:6px 0">Ver por proveedor</summary>'
+    + c.provs.map(function(e){ return '<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--border)"><span>' + escH(e.nom || 'Sin proveedor') + '<span style="color:var(--text3)"> · ' + _cpCant(e.q) + ' u</span></span><b style="white-space:nowrap">$' + _margenNum(e.t / e.q) + '</b></div>'; }).join('')
+    + (c.raras ? '<div style="font-size:12.5px;color:#8a4b00;padding-top:6px">' + (c.raras === 1 ? 'No conté 1 compra con un costo muy distinto: puede ser un bulto cargado como unidad.' : 'No conté ' + c.raras + ' compras con un costo muy distinto: pueden ser bultos cargados como unidad.') + '</div>' : '') + '</details></div>';
+}
 // ===== 4.22.83: alerta de bajo margen. S.config.margen = { on, pct, esp, ts }. Sin configurar: encendida, 10%, sin categoría especial. =====
 function _margenCfg() {
   const c = (S.config && S.config.margen) || {};
@@ -12106,7 +12367,7 @@ function _margenBajo(p, costo) {
   if(!c.esp && esProdEspecial(p)) return false;
   if(_margenPct(venta, costo) >= c.pct - 1e-6) return false;
   const ok = p.margenOk;
-  return !(ok && Number(ok.c) === Number(costo) && venta >= Number(ok.v));
+  return !(ok && (Number(ok.c) === Number(costo) || (Number(ok.r) > 0 && costo <= ok.r * 1.01)) && venta >= Number(ok.v));
 }
 // Productos comprados en los últimos 30 días, primero los que dejan menos
 function _margenComprados() {
@@ -12118,8 +12379,8 @@ function _margenComprados() {
 }
 function _margenLista() {
   if(!_margenCfg().on) return [];
-  return _margenComprados().filter(function(p){ return _margenBajo(p, Number(p.cost)||0); })
-    .sort(function(a,b){ return _margenPct(_margenVenta(a), a.cost) - _margenPct(_margenVenta(b), b.cost); });
+  return _margenComprados().filter(function(p){ return _margenBajo(p, _mgCosto(p)); })
+    .sort(function(a,b){ return _margenPct(_margenVenta(a), _mgCosto(a)) - _margenPct(_margenVenta(b), _mgCosto(b)); });
 }
 function _margenNum(n) { return (Math.round(n*100)/100).toLocaleString('es-AR'); }
 function _margenTxt(venta, costo) {
@@ -12130,7 +12391,7 @@ function _margenAvisoInicio() {
   const el = document.getElementById('margen-aviso-ini'); if(!el) return;
   const L = (window.ejHay && ejHay()) ? [] : _margenLista();
   if(!L.length) { el.style.display = 'none'; el.innerHTML = ''; return; }
-  const mal = L.filter(function(p){ return _margenVenta(p) < p.cost; }).length;
+  const mal = L.filter(function(p){ return _margenVenta(p) < _mgCosto(p); }).length;
   const col = mal ? '#991b1b' : '#8a4b00';
   el.style.display = '';
   el.innerHTML = '<div onclick="margenAbrir()" role="button" style="margin-bottom:14px;background:' + (mal ? '#fef2f2;border:1.5px solid #dc2626' : '#fff8e1;border:1.5px solid #e0a82e') + ';border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px;cursor:pointer">'
@@ -12143,17 +12404,18 @@ let _margenEdit = '', _margenVerOk = false;
 function margenAbrir() { if(S.page === 'dashboard') { try{ history.pushState({page:'dashboard'}, '', ''); }catch(e){} } _margenEdit = ''; _margenVerOk = false; margenRender(); }
 function margenRender() {
   const cfg = _margenCfg(), viejo = document.getElementById('mg-scroll'), y = viejo ? viejo.scrollTop : 0;
-  const oks = _margenComprados().filter(function(p){ return p.margenOk && !_margenBajo(p, Number(p.cost)||0) && _margenBajo(Object.assign({}, p, { margenOk: null }), Number(p.cost)||0); });
+  const oks = _margenComprados().filter(function(p){ return p.margenOk && !_margenBajo(p, _mgCosto(p)) && _margenBajo(Object.assign({}, p, { margenOk: null }), _mgCosto(p)); });
   if(!oks.length) _margenVerOk = false;
   const L = _margenVerOk ? oks : _margenLista();
   const bt = 'flex:1;border-radius:10px;padding:10px 6px;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit;min-height:42px;';
   const inp = 'width:100%;box-sizing:border-box;height:42px;text-align:center;font-size:16px;font-weight:700;border:1.5px solid var(--border);border-radius:10px;background:#fff;color:var(--accent);font-family:inherit';
   const filas = L.map(function(p) {
-    const v = _margenVenta(p), may = Number(p.wholesalePrice)||0, mal = v < p.cost, id = escH(p.id);
+    const v = _margenVenta(p), may = Number(p.wholesalePrice)||0, cp = _costoProm(p), rc = _mgCosto(p), mal = v < rc, uc = Number(p.cost)||0, id = escH(p.id);
     let h = '<div data-mg="' + id + '" style="border:1px solid ' + (mal ? '#f3b4b4' : 'var(--border)') + ';background:' + (mal ? '#fef2f2' : '#fff') + ';border-radius:14px;padding:12px;margin-bottom:10px">'
       + '<div style="font-size:15px;font-weight:800;color:var(--text)">' + escH(p.name) + (p.oferta ? ' <span style="font-size:12px;color:#c2410c">🔥 en oferta</span>' : '') + '</div>'
-      + '<div style="font-size:13px;color:var(--text3);margin-top:3px">Costo $' + _margenNum(p.cost) + ' · Venta $' + _margenNum(Number(p.price)||0) + (may > 0 ? ' · Mayorista $' + _margenNum(may) + (p.wholesaleQty ? ' (x' + p.wholesaleQty + ')' : '') : '') + '</div>'
-      + '<div style="font-size:14px;font-weight:800;margin-top:4px;color:' + (mal ? '#b91c1c' : '#8a4b00') + '">' + _margenTxt(v, p.cost) + (may > 0 && may === v ? ' a precio mayorista' : '') + '</div>';
+      + '<div style="font-size:13px;color:var(--text3);margin-top:3px">' + (cp ? 'Último costo $' : 'Costo $') + _margenNum(Number(p.cost)||0) + '' + ' · Venta $' + _margenNum(Number(p.price)||0) + (may > 0 ? ' · Mayorista $' + _margenNum(may) + (p.wholesaleQty ? ' (x' + p.wholesaleQty + ')' : '') : '') + '</div>'
+      + '<div style="font-size:14px;font-weight:800;margin-top:4px;color:' + (v < uc ? '#b91c1c' : _margenPct(v, uc) < cfg.pct ? '#8a4b00' : '#0b7a4b') + '">' + (cp && cp.ref !== uc ? 'Con el último costo: ' : '') + _margenTxt(v, uc > 0 ? uc : rc) + (may > 0 && may === v ? ' a precio mayorista' : '') + '</div>'
+      + (cp && cp.ref !== uc ? '<div style="font-size:14px;font-weight:800;margin-top:2px;color:' + (v < cp.ref ? '#b91c1c' : _margenPct(v, cp.ref) < cfg.pct ? '#8a4b00' : '#0b7a4b') + '">' + (cp.subio ? escH(cp.provs[0].nom) + ' aumentó a $' : 'Con el promedio de 30 días, $') + _margenNum(cp.ref) + ': ' + _margenTxt(v, cp.ref) + '</div>' : '');
     if(_margenVerOk) {
       h += '<div style="display:flex;margin-top:10px"><button data-id="' + id + '" onclick="margenOk(this.dataset.id,false)" style="' + bt + 'background:var(--surface2);border:1px solid var(--border);color:var(--accent)">Volver a avisar</button></div>';
     } else if(_margenEdit === p.id) {
@@ -12172,7 +12434,7 @@ function margenRender() {
   const link = 'background:none;border:none;color:var(--accent2);font-size:13.5px;font-weight:700;cursor:pointer;font-family:inherit;padding:10px;width:100%';
   _fOv('<div style="background:var(--surface);width:100%;max-width:480px;border-radius:18px;max-height:90vh;display:flex;flex-direction:column;overflow:hidden">'
     + '<div style="padding:16px 16px 10px"><div style="font-size:18px;font-weight:900;color:var(--text)">' + (_margenVerOk ? '✓ Marcados "Está bien así"' : '📉 Bajo margen' + (L.length ? ' (' + L.length + ')' : '')) + '</div>'
-    + '<div style="font-size:13px;color:var(--text3);margin-top:2px;line-height:1.4">' + (_margenVerOk ? 'No avisan mientras no cambie el costo ni baje el precio.' : 'Comprados en los últimos 30 días que dejan menos del ' + _margenNum(cfg.pct) + '% sobre el costo. El límite se cambia en Configuración → Productos.') + '</div></div>'
+    + '<div style="font-size:13px;color:var(--text3);margin-top:2px;line-height:1.4">' + (_margenVerOk ? 'No avisan mientras no suba el costo ni baje el precio.' : 'Comprados en los últimos 30 días que dejan menos del ' + _margenNum(cfg.pct) + '% sobre el costo. Si compraste en varios lugares, también mira el costo promedio. El límite se cambia en Configuración → Productos.') + '</div></div>'
     + '<div id="mg-scroll" style="flex:1;overflow-y:auto;padding:4px 14px">' + (filas || '<div style="padding:30px 10px;text-align:center;color:var(--text3)">✓ No queda ninguno con bajo margen</div>') + '</div>'
     + '<div style="padding:4px 14px 12px;border-top:1px solid var(--border)">'
     + (_margenVerOk ? '<button onclick="_margenVerOk=false;margenRender()" style="' + link + '">← Volver a la lista</button>' : (oks.length ? '<button onclick="_margenVerOk=true;_margenEdit=\'\';margenRender()" style="' + link + '">Ver los ' + oks.length + ' marcados "Está bien así"</button>' : ''))
@@ -12187,7 +12449,7 @@ function _margenLeer() {
 }
 function margenCalc() {
   const el = document.getElementById('mg-res'), d = _margenLeer(); if(!el || !d) return;
-  const c = Number(d.p.cost)||0, lim = _margenCfg().pct;
+  const c = _mgCosto(d.p), lim = _margenCfg().pct;
   const linea = function(t, v){ return !(v > 0) ? '' : '<div style="color:' + (v < c ? '#b91c1c' : _margenPct(v, c) < lim - 1e-6 ? '#8a4b00' : '#0b7a4b') + '">' + t + ': ' + _margenTxt(v, c) + '</div>'; };
   el.innerHTML = linea('Venta', d.price) + (document.getElementById('mg-w') ? linea('Mayorista', d.may) : '')
     + '<div style="font-weight:600;color:var(--text3);margin-top:2px">Para llegar al ' + _margenNum(lim) + '%: $' + Math.ceil(Math.round(c * (1 + lim/100) * 100) / 100).toLocaleString('es-AR') + '</div>';
@@ -12215,7 +12477,7 @@ function _margenGrabar(p) {
 }
 function margenOk(id, on) {
   const p = S.products.find(function(x){ return x.id === id; }); if(!p) return;
-  p.margenOk = on ? { c: Number(p.cost)||0, v: _margenVenta(p) } : null;
+  p.margenOk = on ? { c: Number(p.cost)||0, r: _mgCosto(p), v: _margenVenta(p) } : null;
   _margenEdit = '';
   _margenGrabar(p);
 }
@@ -13537,7 +13799,7 @@ function updDash() {
 // === PROVEEDORES ===
 const PCOLS=['#47c8ff','#4ade80','#fb923c','#c084fc'];
 function openProv(id){S.editId=id||null;if(id){const pv=S.proveedores.find(x=>x.id===id);document.getElementById('mprov-title').textContent='Editar Proveedor';document.getElementById('pv-name').value=pv.name;document.getElementById('pv-phone').value=pv.phone||'';document.getElementById('pv-days').value=pv.days||'';document.getElementById('pv-email').value=pv.email||'';document.getElementById('pv-tax').value=pv.tax||'';document.getElementById('pv-notes').value=pv.notes||'';}else{document.getElementById('mprov-title').textContent='Nuevo Proveedor';['pv-name','pv-phone','pv-days','pv-email','pv-tax','pv-notes'].forEach(f=>document.getElementById(f).value='');}document.getElementById('mprov').classList.add('open');}
-function saveProv(){const name=document.getElementById('pv-name').value.trim();if(!name){toast('Ingresa el nombre');return;}const pv={id:S.editId||'PROV-'+String(S.nProv++).padStart(3,'0'),name,phone:document.getElementById('pv-phone').value,days:document.getElementById('pv-days').value,email:document.getElementById('pv-email').value,tax:document.getElementById('pv-tax').value,notes:document.getElementById('pv-notes').value,color:S.editId?(S.proveedores.find(p=>p.id===S.editId)||{}).color||PCOLS[0]:PCOLS[S.proveedores.length%PCOLS.length]};if(S.editId){const _a=S.proveedores.find(p=>p.id===S.editId)||{};if(_a.iaCuits)pv.iaCuits=_a.iaCuits;if(_a.iaNombres)pv.iaNombres=_a.iaNombres;}if(S.editId){const i=S.proveedores.findIndex(p=>p.id===S.editId);S.proveedores[i]=pv;}else S.proveedores.push(pv);try{_markDirty('proveedores', pv.id);}catch(e){}renderProvs();save(['proveedores','nProv']);closeM('mprov');toast('Proveedor guardado');}
+function saveProv(){const name=document.getElementById('pv-name').value.trim();if(!name){toast('Ingresa el nombre');return;}const pv={id:S.editId||'PROV-'+String(S.nProv++).padStart(3,'0'),name,phone:document.getElementById('pv-phone').value,days:document.getElementById('pv-days').value,email:document.getElementById('pv-email').value,tax:document.getElementById('pv-tax').value,notes:document.getElementById('pv-notes').value,color:S.editId?(S.proveedores.find(p=>p.id===S.editId)||{}).color||PCOLS[0]:PCOLS[S.proveedores.length%PCOLS.length]};if(S.editId){const _a=S.proveedores.find(p=>p.id===S.editId)||{};if(_a.iaCuits)pv.iaCuits=_a.iaCuits;if(_a.iaNombres)pv.iaNombres=_a.iaNombres;if(_a.iaPago)pv.iaPago=_a.iaPago;if(_a.iaDesc)pv.iaDesc=_a.iaDesc;}if(S.editId){const i=S.proveedores.findIndex(p=>p.id===S.editId);S.proveedores[i]=pv;}else S.proveedores.push(pv);try{_markDirty('proveedores', pv.id);}catch(e){}renderProvs();save(['proveedores','nProv']);closeM('mprov');toast('Proveedor guardado');}
 function renderProvs(){
   const el=document.getElementById('prov-list');
   const q=(document.getElementById('prov-search')||{}).value||'';
