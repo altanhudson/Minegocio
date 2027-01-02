@@ -2530,7 +2530,7 @@ body.pc #nf-foot{grid-column:2;grid-row:3}
         <div id="p-cprom" style="display:none"></div>
       </div>
       <div class="form-row">
-        <div class="form-group"><label class="fl">Stock actual <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-stock" placeholder="0" min="0" inputmode="numeric"></div>
+        <div class="form-group"><label class="fl">Stock actual <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-stock" placeholder="0" step="any" inputmode="decimal"></div>
         <div class="form-group"><label class="fl">Stock minimo <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label><input type="number" id="p-minst" placeholder="5" min="0" inputmode="numeric"></div>
       </div>
       <div class="form-group"><label class="fl" for="p-venc">Vencimiento <span style="font-size:11px;color:var(--text3);font-weight:400">(opcional)</span></label>
@@ -4739,6 +4739,10 @@ window.testersGuardar = function(){
 
 // ===== NOVEDADES (la primera es la versión actual: de acá sale el número que se muestra) =====
 const NOVEDADES = [
+  {v:'4.22.92', f:'02/01/2027', t:[
+    'Niveles de clientes: desde el 1 de febrero los montos pasan a Bronce $1.500.000, Plata $1.900.000 y Oro $2.300.000. Enero sigue con los de siempre.',
+    'Ficha del producto: guardar la ficha ya no cambia el stock si no lo tocaste, y ahora respeta los decimales (medio cartón, productos por kilo). Antes un faltante de 0,5 quedaba en 0 y desaparecía de la lista de compras.',
+  ]},
   {v:'4.22.91', f:'29/12/2026', t:[
     'Ingreso con foto: si es un producto nuevo, ahí mismo le ponés el nombre que quieras, el % de ganancia y el precio de venta.',
     'Bajo margen → Cambiar precio: podés poner el % de ganancia y calcula el precio, minorista y mayorista.',
@@ -5560,6 +5564,7 @@ function renderEstNiveles(cont) {
     if(inp && inp.value) mes = inp.value;
   }
 
+  const NIV = fideNiveles(mes);   // 4.22.92: los montos de ese mes
   // Gasto por cliente: solo tienda, sin cigarrillos
   const totales = {};
   (S.invoices||[]).forEach(function(inv) {
@@ -5578,12 +5583,12 @@ function renderEstNiveles(cont) {
     const cli = S.clients.find(function(c){ return c.id === cid; });
     const g = totales[cid];
     let nivel = null, idx = -1;
-    for(let i=0; i<FIDE_NIVELES.length; i++) {
-      if(g >= FIDE_NIVELES[i].umbral) { nivel = FIDE_NIVELES[i]; idx = i; break; }
+    for(let i=0; i<NIV.length; i++) {
+      if(g >= NIV[i].umbral) { nivel = NIV[i]; idx = i; break; }
     }
     let sig = null;
-    if(!nivel) sig = FIDE_NIVELES[FIDE_NIVELES.length-1];
-    else if(idx > 0) sig = FIDE_NIVELES[idx-1];
+    if(!nivel) sig = NIV[NIV.length-1];
+    else if(idx > 0) sig = NIV[idx-1];
     return { nombre: cli ? cli.name : cid, gasto: g, nivel: nivel, sig: sig,
              falta: sig ? Math.max(0, sig.umbral - g) : 0 };
   }).sort(function(a,b){ return b.gasto - a.gasto; });
@@ -7015,6 +7020,7 @@ function openProd(id) {
     document.getElementById('p-bulto').value = p.bultoQty||'';
     document.getElementById('p-cost').value = p.cost||'';
     document.getElementById('p-stock').value = p.stock||'';
+    document.getElementById('p-stock').dataset.ini = document.getElementById('p-stock').value;
     document.getElementById('p-minst').value = p.minStock !== undefined ? p.minStock : 0;
     document.getElementById('p-barcode').value = p.barcode||'';
     document.getElementById('p-desc').value = p.desc||'';
@@ -7095,7 +7101,12 @@ function saveProd() {
   try {
   // 4.22.56: stock antes de guardar, para registrar un ajuste si se cambió "Stock actual"
   const _stkPrev = S.editId ? (Number((S.products.find(function(x){ return x.id === S.editId; }) || {}).stock) || 0) : 0;
-  const _stkCampo = (document.getElementById('p-stock') || {}).value;
+  const _stkEl = document.getElementById('p-stock') || {};
+  const _stkCampo = String(_stkEl.value || '').trim().replace(',', '.');
+  // 4.22.92: el stock solo cambia si se toco el campo, y respeta los decimales (medio carton, kilos)
+  const _stkNum = parseFloat(_stkCampo);
+  const _stkToco = _stkCampo !== '' && !isNaN(_stkNum) && !(S.editId && _stkCampo === (_stkEl.dataset || {}).ini);
+  const _stkFinal = _stkToco ? Math.round(_stkNum * 1000) / 1000 : _stkPrev;
   const name = document.getElementById('p-name').value.trim();
   if(!name) { toast('Ingresa el nombre'); return; }
   const prod = {
@@ -7108,7 +7119,7 @@ function saveProd() {
     wholesaleQty: parseInt(document.getElementById('p-wqty').value)||0,
     bultoQty: parseInt(document.getElementById('p-bulto').value)||0,
     cost: parseFloat(document.getElementById('p-cost').value)||0,
-    stock: parseInt(document.getElementById('p-stock').value)||0,
+    stock: _stkFinal,
     minStock: parseInt(document.getElementById('p-minst').value)||0,
     desc: document.getElementById('p-desc').value,
     visible: document.getElementById('p-vis').checked,
@@ -7200,8 +7211,8 @@ function saveProd() {
   // 4.22.56: el stock se recalcula con compras, ventas y ajustes; si solo se guardaba el número del campo,
   // en el próximo recálculo volvía al valor anterior (o 0). Ahora se registra un ajuste de stock.
   try {
-    const _stkNuevo = parseInt(_stkCampo);
-    if(!(prod.variantes && prod.variantes.length) && String(_stkCampo || '').trim() !== '' && !isNaN(_stkNuevo) && _stkNuevo !== _stkPrev) {
+    const _stkNuevo = _stkFinal;
+    if(!(prod.variantes && prod.variantes.length) && _stkToco && _stkNuevo !== _stkPrev) {
       if(!S.ajustes) S.ajustes = [];
       const _aj = { id:'AJU-'+Date.now(), date: localDateStr(), ts: Date.now(), items: [{ prodId: prod.id, name: prod.name, stockAnterior: _stkPrev, stockNuevo: _stkNuevo, diff: _stkNuevo - _stkPrev }], tipo:'ajuste', origen:'ficha' };
       S.ajustes.push(_aj);
@@ -19688,6 +19699,17 @@ const FIDE_NIVELES = [
   { nombre:'PLATA',  umbral:1800000, premio:'caja de Turrón Misky',        emoji:'🥈', grad:'linear-gradient(135deg,#5b6472,#8f98a6 55%,#c3cbd4)' },
   { nombre:'BRONCE', umbral:1400000, premio:'caja de Encendedores Candela',emoji:'🥉', grad:'linear-gradient(135deg,#6b3d20,#a85c33 55%,#c98a5e)' }
 ];
+// 4.22.92: montos nuevos a partir de un mes (YYYY-MM). Cada mes usa los suyos, asi
+// los meses anteriores y el aviso del mes cerrado no cambian.
+const FIDE_CAMBIOS = [
+  { desde:'2027-02', umbral:{ ORO:2300000, PLATA:1900000, BRONCE:1500000 } }
+];
+function fideNiveles(mes) {
+  mes = mes || fideMesActual();
+  let u = null;
+  FIDE_CAMBIOS.forEach(function(c){ if(mes >= c.desde) u = c.umbral; });
+  return u ? FIDE_NIVELES.map(function(n){ return Object.assign({}, n, { umbral: u[n.nombre] }); }) : FIDE_NIVELES;
+}
 const FIDE_MARCAS_CIG = ['marlboro','philip','chester','lucky','camel','red point','dolchester','parliament','viceroy','rothmans','next ','gauloise','jockey','derby','melbourne','richmond'];
 function fideEsCigarrillo(p) {
   if(!p) return false;
@@ -19747,15 +19769,16 @@ function fidePuesto(clientId, mes) {
 }
 // Estado completo para pintar: nivel actual, siguiente, cuanto falta, progreso
 function fideEstado(clientId) {
+  const NIV = fideNiveles();
   const gasto = fideGastoDelMes(clientId);
   let actual = null, idxActual = -1;
-  for(let i=0; i<FIDE_NIVELES.length; i++) {
-    if(gasto >= FIDE_NIVELES[i].umbral) { actual = FIDE_NIVELES[i]; idxActual = i; break; }
+  for(let i=0; i<NIV.length; i++) {
+    if(gasto >= NIV[i].umbral) { actual = NIV[i]; idxActual = i; break; }
   }
   // el siguiente nivel a alcanzar (los niveles estan de mayor a menor)
   let siguiente = null;
-  if(!actual) siguiente = FIDE_NIVELES[FIDE_NIVELES.length-1];   // sin nivel -> apunta a Bronce
-  else if(idxActual > 0) siguiente = FIDE_NIVELES[idxActual-1];  // tiene nivel -> apunta al de arriba
+  if(!actual) siguiente = NIV[NIV.length-1];   // sin nivel -> apunta a Bronce
+  else if(idxActual > 0) siguiente = NIV[idxActual-1];  // tiene nivel -> apunta al de arriba
   const faltaSiguiente = siguiente ? Math.max(0, siguiente.umbral - gasto) : 0;
   // progreso hacia el siguiente nivel, tomando como piso el nivel actual
   let piso = actual ? actual.umbral : 0;
@@ -19866,8 +19889,9 @@ function _fideAvisoMesAnterior(hoy) {
   const gasto = fideGastoDelMes(TC_CLI.id, mesAnt);
   if(!(gasto > 0)) return;                             // no compro por la tienda ese mes (o todavia no cargaron sus datos)
   let nivel = null;
-  for(let i = 0; i < FIDE_NIVELES.length; i++) { if(gasto >= FIDE_NIVELES[i].umbral) { nivel = FIDE_NIVELES[i]; break; } }
-  const base = FIDE_NIVELES[FIDE_NIVELES.length - 1];   // el nivel mas bajo
+  const NIV = fideNiveles(mesAnt);   // 4.22.92: los montos del mes que cerro
+  for(let i = 0; i < NIV.length; i++) { if(gasto >= NIV[i].umbral) { nivel = NIV[i]; break; } }
+  const base = NIV[NIV.length - 1];   // el nivel mas bajo
   const nomMes = _FIDE_NOMBRE_MES[ant.getMonth()];
   let cab, titulo, cuerpo, boton;
   if(nivel) {
@@ -22715,11 +22739,16 @@ function cfgSecAbrir(k) {
   function money(n){ try { return '$' + Number(n).toLocaleString('es-AR'); } catch(e) { return '$' + n; } }
   function nivelesTxt() {
     var filas = [];
-    try { FIDE_NIVELES.slice().reverse().forEach(function(n){ filas.push(n.emoji + ' <b>' + n.nombre + '</b>: desde ' + money(n.umbral) + ' en el mes · premio: ' + n.premio); }); } catch(e) {}
+    try { fideNiveles().slice().reverse().forEach(function(n){ filas.push(n.emoji + ' <b>' + n.nombre + '</b>: desde ' + money(n.umbral) + ' en el mes · premio: ' + n.premio); }); } catch(e) {}
+    var prox = [];
+    try {
+      var c = FIDE_CAMBIOS.filter(function(x){ return x.desde > fideMesActual(); })[0];
+      if(c) prox.push('Desde el <b>1/' + Number(c.desde.slice(5)) + '/' + c.desde.slice(0,4) + '</b> cambian los montos: ' + fideNiveles(c.desde).slice().reverse().map(function(n){ return n.nombre + ' ' + money(n.umbral); }).join(' · ') + '.');
+    } catch(e) {}
     return [
       'Es el <b>programa de premios por compras en la tienda online</b>: mientras más compra un cliente en el mes, mejor premio.',
       'Cuenta <b>solo lo que el cliente pide por la tienda</b> (no las facturas que cargás vos), del 1 al último día del mes. No cuentan cigarrillos, presupuestos ni facturas canceladas.'
-    ].concat(filas.length ? [filas.join('<br>')] : []).concat([
+    ].concat(filas.length ? [filas.join('<br>')] : []).concat(prox).concat([
       'El premio se entrega con el <b>primer pedido del mes siguiente</b>.',
       'La pestaña muestra cuántos clientes hay en cada nivel, el <b>costo estimado de los premios</b> del mes y, por cada cliente, cuánto compró y <b>cuánto le falta para el próximo nivel</b>. Con "Mes específico" mirás meses anteriores.'
     ]);
